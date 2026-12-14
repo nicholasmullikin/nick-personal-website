@@ -19,6 +19,7 @@ test("asset import rejects corruption without replacing the served renderer, the
       "earth-road-worker.bundle.js": "/* optional road worker */",
       "earth-road-worker.LICENSE.txt": "worker licenses",
       "resources/earth-theme.json": "{}",
+      "resources/earth/opening-surface.json": "{}",
       "resources/earth/night-lights.jpg": "night",
       "resources/earth/cloud-coverage.webp": "coverage",
       "resources/earth/cloud-coverage-orbit.webp": "orbit coverage",
@@ -47,6 +48,10 @@ test("asset import rejects corruption without replacing the served renderer, the
     )
     await fs.mkdir(target)
     await fs.writeFile(path.join(target, "sentinel"), "working")
+    await fs.rm(path.join(source, "resources/earth/opening-surface.json"))
+    await assert.rejects(importEarth(source, target), /opening-surface\.json/)
+    assert.equal(await fs.readFile(path.join(target, "sentinel"), "utf8"), "working")
+    await fs.writeFile(path.join(source, "resources/earth/opening-surface.json"), files["resources/earth/opening-surface.json"])
     await fs.writeFile(path.join(source, "decoder.bundle.js"), "corrupted")
     await assert.rejects(importEarth(source, target), /checksum/)
     assert.equal(

@@ -351,11 +351,9 @@ test("building updates use local revisions and sample only their own cache once 
       camera: { position: { length: () => 6378137 + 1000 } },
       update() {},
       addDataSource: () => Promise.resolve(),
-      visibleTileSet: {
-        forEachCachedTile(visitor, source) {
-          cacheScans.push(source)
-          visitor({ memoryUsage: 100, isVisible: true })
-        },
+      forEachCachedTile(visitor, source) {
+        cacheScans.push(source)
+        visitor({ memoryUsage: 100, isVisible: true })
       },
     }
     const height = () => 0

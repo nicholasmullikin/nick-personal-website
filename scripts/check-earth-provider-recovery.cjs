@@ -112,16 +112,22 @@ async function scenario(browser, kind) {
     url.searchParams.set("mapbox_token", "local-provider-fixture")
     await page.goto(url.href, { waitUntil: "domcontentloaded" })
     await page.waitForFunction(() => window.probe?.map.earth)
-    await page.evaluate(() => {
-      const m = window.probe.map
-      m.earth.environment.setClouds(false)
-      m.lookAt({
-        target: { latitude: 34.402, longitude: -119.841, altitude: 8 },
-        distance: 1000,
-        heading: 310,
-        tilt: 67,
+    // The cache can look idle between the corrupt WebP and its JPEG retry.
+    await Promise.all([
+      kind === "damaged" && page.waitForResponse(response =>
+        response.url().includes(`/mapbox.satellite/${damagedKey}@2x.jpg80`),
+      ),
+      page.evaluate(() => {
+        const m = window.probe.map
+        m.earth.environment.setClouds(false)
+        m.lookAt({
+          target: { latitude: 34.402, longitude: -119.841, altitude: 8 },
+          distance: 1000,
+          heading: 310,
+          tilt: 67,
+        })
       })
-    })
+    ])
     if (kind === "authentication") {
       await page.waitForFunction(() => {
         const m = window.probe.map

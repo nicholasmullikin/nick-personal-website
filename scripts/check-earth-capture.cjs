@@ -4,7 +4,7 @@ const fs = require("node:fs/promises")
 const path = require("node:path")
 const assert = require("node:assert/strict")
 const { chromium, firefox } = require("playwright")
-const { source } = require("./lib/earth-source.cjs")
+const { example, terrainRequire } = require("./lib/earth-source.cjs")
 const {
   installProbe,
   browserErrors,
@@ -53,12 +53,13 @@ async function main() {
     await page.waitForFunction(() => window.probe?.map.earth)
     for (const name of [
       "terrain-grid",
+      "terrain-edge-faces",
       "terrain-sample",
       "diagnostic-surface",
     ]) {
-      const js = await fs.readFile(path.join(source, name + ".js"), "utf8")
+      const js = await fs.readFile(name === "diagnostic-surface" ? path.join(example, name + ".js") : terrainRequire.resolve("./" + name), "utf8")
       await page.addScriptTag({
-        content: `{const module={exports:{}};window.surfaceModules??={};const require=n=>window.surfaceModules[n.slice(2)];${js}\nwindow.surfaceModules[${JSON.stringify(name)}]=module.exports;}`,
+        content: `{const module={exports:{}};window.surfaceModules??={};const require=n=>window.surfaceModules[n.split("/").pop()];${js}\nwindow.surfaceModules[${JSON.stringify(name)}]=module.exports;}`,
       })
     }
     await page.waitForFunction(

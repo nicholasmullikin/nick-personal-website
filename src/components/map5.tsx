@@ -1,14 +1,9 @@
 import React from "react"
+import surface from "../../static/harp/resources/earth/opening-surface.json"
 
 const TOKEN = process.env.GATSBY_MAPBOX_TOKEN ?? ""
 
-export function Map5({
-  fullWindow = false,
-  search = "",
-}: {
-  fullWindow?: boolean
-  search?: string
-}) {
+export function earthDemoUrl(search = "", fullWindow = false) {
   const shared = new URLSearchParams(search)
   const params = new URLSearchParams()
   if (TOKEN) params.set("mapbox_token", TOKEN)
@@ -32,6 +27,8 @@ export function Map5({
   const imagery = shared.get("imagery")
   if (imagery && ["worldcover", "swissimage", "sentinel2", "sentinel2-spring", "berlin", "naip"].includes(imagery))
     params.set("imagery", imagery)
+  if (shared.get("nightImagery") === "local") params.set("nightImagery", "local")
+  if (shared.get("nightDetail") === "city") params.set("nightDetail", "city")
   if (shared.get("layer") === "relief") params.set("layer", "relief")
   const sun = shared.get("sun")
   if (
@@ -56,7 +53,17 @@ export function Map5({
   if (view) params.set("view", view)
   if (process.env.GATSBY_GOOGLE_MAPS_API_KEY)
     params.set("google_maps_key", process.env.GATSBY_GOOGLE_MAPS_API_KEY)
-  const src = "/harp/rendering_globe-atmosphere.html?" + params
+  return "/harp/rendering_globe-atmosphere.html?" + params
+}
+
+export function Map5({
+  fullWindow = false,
+  search = "",
+}: {
+  fullWindow?: boolean
+  search?: string
+}) {
+  const src = earthDemoUrl(search, fullWindow)
 
   return (
     <iframe
@@ -70,7 +77,7 @@ export function Map5({
         height: fullWindow ? "100%" : "500px",
         border: 0,
         borderRadius: fullWindow ? 0 : 8,
-        background: "#000",
+        background: surface.background,
       }}
     />
   )

@@ -9,11 +9,14 @@ const {
   browserErrors,
   reportFailure,
 } = require("./lib/earth-browser.cjs")
-function measureCoverage(disable = false) {
+function measureCoverage({ disable = false, checkElevation = false } = {}) {
   const { map, THREE } = window.probe,
     r = map.renderer,
     gl = r.getContext()
   if (disable) map.earth.survey.setEnabled(false)
+  // The navigation pass blits color from an offscreen target. Its stencil
+  // stays there, so draw to the canvas before reading the stencil here.
+  map.dynamicPixelRatio = undefined
   map.renderSync()
   const scene = new THREE.Scene(),
     camera = new THREE.Camera(),
@@ -43,19 +46,47 @@ function measureCoverage(disable = false) {
     const w = Math.floor(gl.drawingBufferWidth * 0.45),
       h = Math.floor(gl.drawingBufferHeight * 0.32)
     const pixels = new Uint8Array(w * h * 4)
-    gl.readPixels(
-      Math.floor((gl.drawingBufferWidth - w) / 2),
-      Math.floor(gl.drawingBufferHeight * 0.2),
-      w,
-      h,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      pixels,
-    )
+    const left = Math.floor((gl.drawingBufferWidth - w) / 2),
+      bottom = Math.floor(gl.drawingBufferHeight * 0.2)
+    gl.readPixels(left, bottom, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
     let hits = 0
     for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 127) hits++
+    const coverage = hits / (w * h)
+    let elevationSamples = 0,
+      elevationMismatches = 0
+    if (checkElevation && (disable || coverage >= 0.8)) {
+      const provider = map.earth.elevationProvider
+      const { width, height } = map.canvas.getBoundingClientRect()
+      const mask = (x, y) => pixels[4 * (y * w + x)] > 127
+      for (let y = 20; y < h - 20; y += 40) {
+        for (let x = 20; x < w - 20; x += 40) {
+          const masked = mask(x, y)
+          // A geographic ray near a raster edge can hit a neighboring pixel.
+          if (
+            [
+              mask(x - 1, y),
+              mask(x + 1, y),
+              mask(x, y - 1),
+              mask(x, y + 1),
+            ].some(value => value !== masked)
+          )
+            continue
+          const terrain = provider.rayCast(
+            ((left + x + 0.5) * width) / gl.drawingBufferWidth,
+            height - ((bottom + y + 0.5) * height) / gl.drawingBufferHeight,
+          )
+          if (!terrain) continue
+          const point = map.projection.unprojectPoint(terrain)
+          const displayed = provider.queryElevation(point, "displayed")
+          elevationSamples++
+          if (masked !== (displayed === undefined)) elevationMismatches++
+        }
+      }
+    }
     return {
-      coverage: hits / (w * h),
+      coverage,
+      elevationSamples,
+      elevationMismatches,
       gl: gl.getError(),
       ...map.earth.survey.stats,
     }
@@ -107,14 +138,21 @@ async function check(engine) {
       await page.evaluate(() =>
         window.probe.map.earth.environment.setClouds(false),
       )
-      let start = 0
-      for (let i = 0; i < 35 && start < 0.8; i++) {
+      let initial
+      for (let i = 0; i < 35; i++) {
         await page.waitForTimeout(1000)
-        start = (await page.evaluate(measureCoverage)).coverage
+        initial = await page.evaluate(measureCoverage, { checkElevation: true })
+        if (initial.coverage >= 0.8 && initial.elevationSamples > 0) break
       }
+      const start = initial.coverage
       assert.ok(
         start >= 0.8,
         name + " never established initial survey coverage",
+      )
+      assert.ok(
+        initial.elevationSamples > 0 &&
+          initial.elevationMismatches / initial.elevationSamples < 0.05,
+        name + " displayed elevation disagrees with the survey stencil",
       )
       await page.evaluate(p => {
         const m = window.probe.map
@@ -133,7 +171,10 @@ async function check(engine) {
         assert.equal(row.gl, 0)
         measurements.push(row.coverage)
       }
-      const off = await page.evaluate(measureCoverage, true)
+      const off = await page.evaluate(measureCoverage, {
+        disable: true,
+        checkElevation: true,
+      })
       console.log(
         engine,
         name,
@@ -141,6 +182,8 @@ async function check(engine) {
           start,
           afterApproach: measurements,
           disabled: off.coverage,
+          elevationSamples: initial.elevationSamples,
+          elevationMismatches: initial.elevationMismatches,
         }),
       )
       assert.ok(
@@ -151,6 +194,11 @@ async function check(engine) {
         off.coverage,
         0,
         "unloading the source must clear its stencil",
+      )
+      assert.ok(
+        off.elevationSamples > 0 && off.elevationMismatches === 0,
+        name +
+          " displayed elevation stayed masked after the survey was disabled",
       )
       assert.deepEqual(errors, [])
       await page.close()

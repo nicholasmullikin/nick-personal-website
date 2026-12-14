@@ -1,8 +1,7 @@
-const fs = require("node:fs/promises"),
-  path = require("node:path"),
+const path = require("node:path"),
   { ESLint } = require("eslint"),
   globals = require("globals"),
-  { source, root } = require("./lib/earth-source.cjs")
+  { source, example, root, terrainRequire } = require("./lib/earth-source.cjs")
 async function main() {
   const eslint = new ESLint({
     cwd: root,
@@ -30,10 +29,11 @@ async function main() {
       { files: ["**/*.mjs"], languageOptions: { sourceType: "module" } },
     ],
   })
-  const files = (await fs.readdir(source))
-    .filter(f => /\.(js|mjs)$/.test(f))
-    .map(f => path.join(source, f))
-  const results = await eslint.lintFiles(files)
+  const results = await eslint.lintFiles([
+    path.join(source, "*.{js,mjs}"),
+    path.join(example, "*.{js,mjs}"),
+    path.join(path.dirname(terrainRequire.resolve("./index")), "../{geomorph,raster}/*.js"),
+  ])
   const formatter = await eslint.loadFormatter("stylish")
   process.stdout.write(formatter.format(results))
   if (results.some(r => r.errorCount)) process.exitCode = 1

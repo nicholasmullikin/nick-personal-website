@@ -88,6 +88,14 @@ const assert = require("node:assert/strict")
       )
       // The reference is a texture on the mesh. Switching back to it at
       // an oblique angle must leave the camera and pointer controls available.
+      // The first reference texture can land on an orbital ancestor. Wait for
+      // the local surface before using its altitude as the tilt pivot.
+      await page.waitForFunction(() => {
+        const map = window.probe.map
+        const terrain = map.getDataSourceByName("terrain")
+        const tiles = map.getDataSourceTiles(terrain)?.renderedTiles
+        return tiles?.size && [...tiles.values()].every(tile => tile.tileKey.level >= 8)
+      })
       await page.evaluate(() =>
         window.probe.map.lookAt({ tilt: 50, heading: 15 }),
       )

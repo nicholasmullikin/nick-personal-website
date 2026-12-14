@@ -22,6 +22,7 @@ async function verify(directory) {
     "earth-road-worker.bundle.js",
     "earth-road-worker.LICENSE.txt",
     "resources/earth-theme.json",
+    "resources/earth/opening-surface.json",
     "resources/earth/night-lights.jpg",
     "resources/earth/clouds.jpg",
     "resources/earth/cloud-noise.webp",
@@ -99,6 +100,14 @@ async function retainPreviousEntries(destination, staging, manifest) {
   }
   if (previous.format !== 1 || !previous.assets) previous = { assets: {} }
   const names = new Set()
+  // Reimporting unchanged entry pages does not advance the rollout.
+  if (["rendering_globe-atmosphere.html", "earth-background.html"].every(
+    page => previous.assets[page] === manifest.assets[page],
+  ) && Array.isArray(previous.retainedAssets)) {
+    for (const name of previous.retainedAssets)
+      if (previous.assets[name] && /^(?:[0-9]+|earth-[a-z0-9-]+|earth-background\.bundle|rendering_globe-atmosphere_bundle)\.[a-f0-9]{12}\.js(?:\.LICENSE\.txt)?$/.test(name))
+        names.add(name)
+  }
   let legacyInteractive = false, legacyBackground = false
   for (const page of ["rendering_globe-atmosphere.html", "earth-background.html"]) {
     let html
@@ -165,10 +174,17 @@ async function retainPreviousEntries(destination, staging, manifest) {
 // directory replacement. Mirror only the verified Earth-owned output into an
 // existing generated public/harp directory; never touch other public assets.
 async function mirrorEarth(source, destination) {
+  return replaceEarthDirectory(source, destination, true)
+}
+async function replaceEarthDirectory(source, destination, mirror = false) {
   const manifest = await verify(source)
   const parent = path.dirname(path.resolve(destination))
   await fs.mkdir(parent, { recursive: true })
-  const staging = await fs.mkdtemp(path.join(path.dirname(parent), ".earth-public-stage-"))
+  // Keep temporary files outside Gatsby's watched and published directories.
+  const stagingParent = mirror || parent === path.resolve(__dirname, "../static")
+    ? path.dirname(parent)
+    : parent
+  const staging = await fs.mkdtemp(path.join(stagingParent, ".earth-stage-"))
   const backup = staging + ".previous"
   let moved = false
   try {
@@ -177,6 +193,7 @@ async function mirrorEarth(source, destination) {
       await fs.mkdir(path.dirname(target), { recursive: true })
       await fs.copyFile(path.join(source, name), target)
     }
+    if (!mirror) await retainPreviousEntries(destination, staging, manifest)
     await verify(staging)
     try { await fs.rename(destination, backup); moved = true } catch (error) {
       if (error.code !== "ENOENT") throw error
@@ -186,6 +203,7 @@ async function mirrorEarth(source, destination) {
       throw error
     }
     if (moved) await fs.rm(backup, { recursive: true, force: true })
+    return manifest
   } finally { await fs.rm(staging, { recursive: true, force: true }) }
 }
 async function mirrorDevelopmentIfPresent(destination) {
@@ -204,59 +222,18 @@ async function mirrorDevelopmentIfPresent(destination) {
   }
 }
 async function importEarth(source, destination) {
-  const manifest = await verify(source),
-    parent = path.dirname(path.resolve(destination))
-  await fs.mkdir(parent, { recursive: true })
-  // Gatsby watches static recursively, including directories waiting to be published.
-  const stagingParent =
-    parent === path.resolve(__dirname, "../static")
-      ? path.dirname(parent)
-      : parent
-  const staging = await fs.mkdtemp(path.join(stagingParent, ".earth-stage-")),
-    backup = staging + ".previous"
-  let moved = false
-  try {
-    for (const name of [...Object.keys(manifest.assets), "earth-build.json"]) {
-      const target = path.join(staging, name)
-      await fs.mkdir(path.dirname(target), { recursive: true })
-      await fs.copyFile(path.join(source, name), target)
-    }
-    await retainPreviousEntries(destination, staging, manifest)
-    await verify(staging)
-    try {
-      await fs.rename(destination, backup)
-      moved = true
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error
-    }
-    try {
-      await fs.rename(staging, destination)
-    } catch (error) {
-      if (moved) await fs.rename(backup, destination)
-      throw error
-    }
-    if (moved) await fs.rm(backup, { recursive: true, force: true })
-    await mirrorDevelopmentIfPresent(destination)
-    return manifest
-  } finally {
-    await fs.rm(staging, { recursive: true, force: true })
-  }
+  const manifest = await replaceEarthDirectory(source, destination)
+  await mirrorDevelopmentIfPresent(destination)
+  return manifest
 }
 module.exports = { verify, importEarth, mirrorEarth }
 if (require.main === module) {
-  const source = path.resolve(
-      process.argv[2] || process.env.HARP_SRC || "../xyz-threejs/dist/earth",
-    ),
-    destination = path.resolve(process.argv[3] || "static/harp")
-  importEarth(source, destination)
-    .then(m =>
-      console.log(
-        "Imported verified Earth source",
-        m.sourceRevision,
-        "input",
-        m.inputHash,
-      ),
-    )
+  const check = process.argv[2] === "--verify"
+  const destination = path.resolve(process.argv[3] || "static/harp")
+  const result = check
+    ? verify(destination)
+    : importEarth(path.resolve(process.argv[2] || process.env.HARP_SRC || "../xyz-threejs/dist/earth"), destination)
+  result.then(m => console.log(check ? "Verified" : "Imported", "Earth build", m.sourceRevision, "input", m.inputHash))
     .catch(error => {
       console.error(error.message)
       process.exitCode = 1

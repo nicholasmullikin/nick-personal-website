@@ -27,6 +27,7 @@ async function fixture(directory, version) {
     [decoder + ".LICENSE.txt"]: `decoder license ${version}`,
     [horizon]: `horizon ${version}`, "earth-horizon.bundle.js": `horizon ${version}`,
     [noise]: `noise ${version}`, "earth-noise.bundle.js": `noise ${version}`,
+    "resources/earth/opening-surface.json": "{}",
     "decoder.bundle.js": "other worker", "earth-road-worker.bundle.js": "road worker",
     "earth-road-worker.LICENSE.txt": "road license", "resources/earth-theme.json": "{}",
     "resources/earth/night-lights.jpg": "night", "resources/earth/clouds.jpg": "cloud",
@@ -58,6 +59,8 @@ test("a swap retains only the previous HTML-referenced scripts and workers", asy
     }
     assert.ok(installed.retainedAssets.includes(first.decoder + ".LICENSE.txt"))
     await verify(target)
+    const repeated = await importEarth(source, target)
+    assert.deepEqual(repeated.retainedAssets, installed.retainedAssets)
     await fs.rm(source, { recursive: true, force: true })
     const third = await fixture(source, "c")
     const next = await importEarth(source, target)

@@ -90,6 +90,11 @@ exports.createPages = async ({ graphql, actions }) => {
   })
 }
 
+exports.onCreatePage = ({ page, actions }) => {
+  if (process.env.NODE_ENV === "production" && page.path === "/splat-crop/")
+    actions.deletePage(page)
+}
+
 exports.onCreateWebpackConfig = ({ stage, loaders, actions, getConfig }) => {
   if (stage === "build-html" || stage === "develop-html") {
     actions.setWebpackConfig({

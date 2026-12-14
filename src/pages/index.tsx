@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react"
+import React, { useMemo } from "react"
 
 import { type HeadFC, type PageProps, graphql } from "gatsby"
 import styled from "styled-components"
@@ -8,32 +8,26 @@ import PostGrid from "~/src/components/postGrid"
 import SEO from "~/src/components/seo"
 import useSiteMetadata from "~/src/hooks/useSiteMetadata"
 import Layout from "~/src/layouts/layout"
-import type Post from "~/src/types/Post"
 
 const Home = ({
   pageContext,
   data,
 }: PageProps<Queries.Query, Queries.MarkdownRemarkFrontmatter>) => {
-  const [posts, setPosts] = useState<Post[]>([])
   const currentCategory = pageContext.category
   const postData = data.allMarkdownRemark.edges
-
-  useEffect(() => {
+  const posts = useMemo(() => {
     const filteredPostData = currentCategory
       ? postData.filter(
           ({ node }) => node?.frontmatter?.category === currentCategory,
         )
       : postData
-
-    for (const { node } of filteredPostData) {
+    return filteredPostData.flatMap(({ node }) => {
       const { id, fields, frontmatter } = node
-      if (!fields || !frontmatter) continue
+      if (!fields || !frontmatter) return []
       const { slug } = fields
       const { title, desc, date, category, thumbnail, alt } = frontmatter
       const childImageSharp = thumbnail?.childImageSharp
-
-      setPosts(previousPost => [
-        ...previousPost,
+      return [
         {
           id,
           slug,
@@ -44,8 +38,8 @@ const Home = ({
           thumbnail: childImageSharp?.id,
           alt,
         },
-      ])
-    }
+      ]
+    })
   }, [currentCategory, postData])
 
   const site = useSiteMetadata()
@@ -57,7 +51,7 @@ const Home = ({
         <Content>
           <CategoryFilter categoryList={data.allMarkdownRemark.group} />
           <PostTitle>{postTitle}</PostTitle>
-          <PostGrid posts={posts} />
+          <PostGrid key={currentCategory ?? "all"} posts={posts} />
         </Content>
       </Main>
     </Layout>
@@ -67,7 +61,7 @@ const Home = ({
 const Main = styled.main`
   min-width: var(--min-width);
   min-height: calc(100vh - var(--nav-height) - var(--footer-height));
-  background-color: var(--color-background);
+
 `
 
 const Content = styled.div`

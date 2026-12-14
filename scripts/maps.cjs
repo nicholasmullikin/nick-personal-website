@@ -42,23 +42,15 @@ const workflows = {
   unit: [
     [
       process.execPath,
-      [
-        "--test",
-        "scripts/test-earth-buildings.cjs",
-        "scripts/test-earth-lidar.cjs",
-        "scripts/test-earth-survey-models.cjs",
-        "scripts/test-earth-surface-detail.cjs",
-        "scripts/test-earth-clouds.cjs",
-        "scripts/test-earth-cloud-pacing.cjs",
-        "scripts/test-earth-runtime.cjs",
-        "scripts/test-earth-imagery.cjs",
-        "scripts/test-earth-performance.cjs",
-        "scripts/test-earth-lifecycle.cjs",
-        "scripts/test-earth-import.cjs",
-        "scripts/test-earth-hosted-assets.cjs",
-        "scripts/test-harp-continuity.cjs",
-      ],
+      ["--test", ...require("node:fs").readdirSync(__dirname)
+        .filter(name => /^test-.*\.cjs$/.test(name))
+        .sort().map(name => path.join(__dirname, name))],
     ],
+  ],
+  smoke: [
+    [process.execPath, ["scripts/check-site-smoke.cjs"]],
+    [process.execPath, ["scripts/check-earth-terrain-retreat.cjs"], root,
+      { EARTH_TEST_FIXTURE_ONLY: "1", EARTH_TEST_DISPLAY: "960x640x1" }],
   ],
   browser: [
     "check-earth-dynamics",
@@ -68,14 +60,12 @@ const workflows = {
     "check-earth-provider-recovery",
     "check-earth-stationary",
     "check-earth-base-surface",
-    "check-earth-clouds",
-    "check-earth-cloud-repetition",
     "check-earth-cloud-atlas",
     "check-earth-cloud-depth",
-    "check-earth-cloud-precision",
     "check-map-continuity",
     "check-earth-terrain-budget",
     "check-earth-terrain-morph",
+    "check-earth-terrain-retreat",
     "check-earth-terrain-decoding",
     "check-earth-bundled-relief",
     "check-earth-regional-shadows",
@@ -83,6 +73,11 @@ const workflows = {
     "check-earth-layers",
     "check-earth-lifecycle",
     "check-map-graphics",
+  ].map(name => [process.execPath, ["scripts/" + name + ".cjs"]]),
+  "browser-source": [
+    "check-earth-clouds",
+    "check-earth-cloud-repetition",
+    "check-earth-cloud-precision",
   ].map(name => [process.execPath, ["scripts/" + name + ".cjs"]]),
   format: [
     [
@@ -106,6 +101,12 @@ const workflows = {
       [
         "--check",
         "@xyzmaps/harp-examples/src/earth/*.{js,ts,mjs}",
+        "@xyzmaps/harp-earth/*.ts",
+        "@xyzmaps/harp-earth/src/*.{js,ts,mjs}",
+        "@xyzmaps/harp-terrain-datasource/raster/*.{js,ts}",
+        "@xyzmaps/harp-examples/src/terrain-only/*.ts",
+        "scripts/build-terrain-only.cjs",
+        "scripts/map-webpack.cjs",
         "scripts/build-earth.cjs",
       ],
       sourceRoot,
@@ -117,11 +118,11 @@ if (!workflow) {
   console.error("Choose maps workflow:", Object.keys(workflows).join(", "))
   process.exitCode = 1
 } else
-  for (const [command, args, cwd = root] of workflow) {
+  for (const [command, args, cwd = root, env] of workflow) {
     const result = spawnSync(command, args, {
       cwd,
       stdio: "inherit",
-      env: process.env,
+      env: { ...process.env, ...env },
     })
     if (result.error) {
       console.error(result.error.message)

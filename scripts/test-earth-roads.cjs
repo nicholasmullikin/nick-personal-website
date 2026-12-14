@@ -80,3 +80,63 @@ test("hiding or disabling roads aborts in-flight work without starting a worker"
     roads.dispose()
   } finally { for(const [k,v] of Object.entries(previous)) if(v===undefined)delete global[k]; else global[k]=v }
 })
+
+test("regional lights respect tile ownership and all exterior building rings", async () => {
+  const { regionalLights } = await import(pathToFileURL(path.join(source, "regional-light-points.mjs")).href)
+  const ring = (x,y,w) => [[x,y],[x+w,y],[x+w,y+w],[x,y+w],[x,y]].map(([x,y])=>({x,y}))
+  const layer = features => ({length: features.length, feature: i => features[i]})
+  const road = (brunnel) => ({extent:4096,type:2,properties:{class:"primary",brunnel},loadGeometry:()=>[[{x:-100,y:200},{x:4200,y:200}]]})
+  const layers = {transportation:layer([road("bridge"),road("tunnel")]),building:layer([{
+    extent:4096,type:3,properties:{},loadGeometry:()=>[ring(200,300,200),ring(700,800,160),ring(220,320,90).reverse()]
+  }])}
+  const sample=regionalLights(layers,{z:13,x:1400,y:3200})
+  assert.ok(sample.counts[0]>0)
+  assert.deepEqual(sample.counts.slice(1),[4,0])
+  for(let i=0;i<sample.points.length;i+=4)assert.ok(sample.points[i]>=0 && sample.points[i]<1)
+  assert.deepEqual(regionalLights(layers,{z:13,x:1400,y:3200}),sample)
+})
+
+test("road light variation survives line reversal, segmentation and tile clipping", async () => {
+  const { regionalLights } = await import(pathToFileURL(path.join(source, "regional-light-points.mjs")).href)
+  const points = (x, vertices, brunnel) => {
+    const line = vertices.map(px => ({x:px,y:1024}))
+    const f = {extent:4096,type:2,properties:{class:"primary",brunnel},loadGeometry:()=>[line]}
+    const result = regionalLights({transportation:{length:1,feature:()=>f}}, {z:13,x,y:3200})
+    return Array.from(result.points).filter((_,i)=>i%4===0).sort((a,b)=>a-b)
+  }
+  const left = points(1400,[0,4096])
+  assert.deepEqual(left,points(1400,[4096,2048,128,0]))
+  assert.deepEqual(left,points(1400,[-128,4224]))
+  const road=[...left,...points(1401,[0,4096]).map(x=>x+1)]
+  const gaps=road.slice(1).map((x,i)=>x-road[i])
+  assert.ok(Math.max(...gaps)>2*Math.min(...gaps))
+  const bridge=points(1400,[0,4096],"bridge")
+  const bridgeGaps=bridge.slice(1).map((x,i)=>x-bridge[i])
+  assert.ok(Math.max(...bridgeGaps)<1.3*Math.min(...bridgeGaps))
+})
+
+test("regional land use preserves holes and interior industrial parcels",async()=>{
+  const {regionalLanduse}=await import(pathToFileURL(path.join(source,"regional-landuse.mjs")).href)
+  const ring=(lo,hi)=>[[lo,lo],[hi,lo],[hi,hi],[lo,hi],[lo,lo]].map(([x,y])=>({x,y}))
+  const features=[["industrial",[ring(25,75),ring(40,60).reverse()]],["residential",[ring(0,100)]]]
+  const at=regionalLanduse({landuse:{length:2,feature:i=>({type:3,extent:100,properties:{class:features[i][0]},loadGeometry:()=>features[i][1]})}})
+  assert.equal(at(.2,.2),1);assert.equal(at(.3,.3),3);assert.equal(at(.5,.5),1)
+})
+
+test("night atlas includes every sampled edge across the date line within its tile budget",()=>{
+  const {atlasForGround}=load("night-view.js")
+  for(const samples of [
+    [{latitude:33.7,longitude:-118.3},{latitude:34.05,longitude:-117.94},{latitude:33.65,longitude:-118.52}],
+    [{latitude:65,longitude:179.9},{latitude:65.3,longitude:-179.6},{latitude:64.9,longitude:179.4}],
+    [{latitude:84.99,longitude:45},{latitude:85.2,longitude:44},{latitude:84.85,longitude:46}]
+  ]){
+    const v=atlasForGround(samples,samples[0].longitude),n=2**v.z
+    assert.ok(v.width*v.height<=36 && v.width<=8 && v.height<=8)
+    for(const p of samples){
+      const x=Math.floor((p.longitude+180)/360*n), wrapped=x+n*Math.round((v.x-x)/n)
+      const lat=Math.max(-85.051128,Math.min(85.051128,p.latitude))*Math.PI/180
+      const y=Math.floor((1-Math.asinh(Math.tan(lat))/Math.PI)*n/2)
+      assert.ok(wrapped>=v.x && wrapped<v.x+v.width && y>=v.y && y<v.y+v.height)
+    }
+  }
+})

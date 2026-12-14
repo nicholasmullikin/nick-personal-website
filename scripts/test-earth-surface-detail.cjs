@@ -229,3 +229,96 @@ test("mapped lights retain the mesh and resample only invalidated terrain", () =
   }
   assert.equal(anchors.children.length, 0)
 })
+
+test("local shadows redraw a changed ridge after the throttle expires", t => {
+  const THREE = require("./lib/earth-source.cjs").sourceRequire("three")
+  const { createShadows } = load("local-shadows")
+  let time = 1000,
+    draws = 0
+  t.mock.method(performance, "now", () => time)
+  global.document = { hidden: false }
+  t.after(() => {
+    delete global.document
+  })
+  const renderer = new Proxy(
+    {
+      render: () => draws++,
+      getContext: () => ({ isContextLost: () => false }),
+    },
+    { get: (target, key) => target[key] ?? (() => {}) },
+  )
+  const camera = new THREE.PerspectiveCamera()
+  camera.position.set(6378237, 0, 0)
+  const map = {
+    camera,
+    renderer,
+    canvas: new EventTarget(),
+    projection: { unprojectPoint: () => ({ latitude: 0, longitude: 0 }) },
+    update() {},
+  }
+  const shadows = createShadows(
+    THREE,
+    map,
+    {
+      uniforms: {
+        sunDirection: { value: new THREE.Vector3(1, 1, 0).normalize() },
+      },
+    },
+    () => 0,
+    false,
+  )
+  t.after(() => shadows.dispose())
+  const geometry = new THREE.PlaneGeometry(2, 2, 2, 2)
+  const offsets = new THREE.BufferAttribute(new Int16Array(9), 1, true)
+  geometry.setAttribute("terrainSourceOffset", offsets)
+  geometry.userData.terrainTransition = {
+    delta: offsets.array,
+    factor: 0.001,
+    scale: 0.001,
+  }
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      uniforms: {
+        nightMap: { value: null },
+        terrainSourceScale: { value: 32.767 },
+      },
+    }),
+  )
+  const tile = {
+    tileKey: { level: 12, row: 1, column: 1 },
+    center: new THREE.Vector3(6378137, 0, 0),
+    objects: [mesh],
+  }
+  const draw = () =>
+    shadows.update(
+      [
+        {
+          dataSource: { name: "terrain" },
+          renderedTiles: new Map([[1, tile]]),
+        },
+      ],
+      "a",
+    )
+  shadows.setEnabled(true)
+  draw()
+  offsets.array[4] = 20000
+  offsets.needsUpdate = true
+  time += 16
+  draw()
+  assert.equal(draws, 1)
+  time += 1000
+  draw()
+  assert.equal(draws, 2)
+  geometry.attributes.position.setZ(1, 20)
+  geometry.attributes.position.needsUpdate = true
+  time += 16
+  draw()
+  assert.equal(draws, 2)
+  time += 1000
+  draw()
+  assert.equal(draws, 3)
+  time += 1000
+  draw()
+  assert.equal(draws, 3)
+})

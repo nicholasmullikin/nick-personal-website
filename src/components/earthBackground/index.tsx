@@ -8,16 +8,24 @@ import React, {
 } from "react"
 import styled from "styled-components"
 
+import surface from "../../../static/harp/resources/earth/opening-surface.json"
+import { earthDemoUrl } from "../map5"
+
+const openingScene = earthDemoUrl("", true) + "&backdrop=1"
+
 type Connection = EventTarget & { saveData?: boolean; effectiveType?: string }
 type DeviceNavigator = Navigator & {
   deviceMemory?: number
   connection?: Connection
 }
 const preferenceKey = "earth-background-motion"
+const rotationKey = "earth-background-rotation"
 const MotionContext = createContext({
   allowed: false,
   enabled: true,
   toggle: () => {},
+  rotating: true,
+  toggleRotation: () => {},
 })
 
 // Gatsby keeps this wrapper mounted across page navigation. The iframe, WebGL
@@ -27,7 +35,7 @@ export function EarthBackgroundRoot({
   pathname,
 }: React.PropsWithChildren<{ pathname: string }>) {
   const fullWindow = /^\/blog\/earth\/?$/.test(pathname)
-  const active = pathname.startsWith("/blog/") && !fullWindow
+  const active = !fullWindow && !/^\/thumbgen\/?$/.test(pathname)
   const frame = useRef<HTMLIFrameElement>(null)
   const failed = useRef(false)
   const launchButton = useRef<HTMLButtonElement>(null)
@@ -35,8 +43,10 @@ export function EarthBackgroundRoot({
   const [exploring, setExploring] = useState(false)
   const [allowed, setAllowed] = useState<boolean | null>(null)
   const [enabled, setEnabled] = useState(true)
+  const [rotating, setRotating] = useState(true)
   const [mounted, setMounted] = useState(false)
   const [mediaVisible, setMediaVisible] = useState(false)
+  const [previewReady, setPreviewReady] = useState(false)
   const [ready, setReady] = useState(false)
   const canRender = allowed === true || exploring
   const closeExplore = useCallback(() => {
@@ -92,7 +102,7 @@ export function EarthBackgroundRoot({
   useEffect(() => {
     const device = navigator as DeviceNavigator
     const media = matchMedia(
-      "(prefers-reduced-motion: reduce), (max-width: 767px), (pointer: coarse)",
+      "(prefers-reduced-motion: reduce)",
     )
     const update = () =>
       setAllowed(
@@ -103,6 +113,7 @@ export function EarthBackgroundRoot({
           (device.deviceMemory || 8) > 4,
       )
     try {
+      setRotating(localStorage.getItem(rotationKey) !== "off")
       setEnabled(localStorage.getItem(preferenceKey) !== "off")
     } catch {
       /* optional */
@@ -119,6 +130,7 @@ export function EarthBackgroundRoot({
     if (!active || !canRender) {
       failed.current = false
       setMounted(false)
+      setPreviewReady(false)
       setReady(false)
       return
     }
@@ -137,9 +149,9 @@ export function EarthBackgroundRoot({
       clearTimeout(timer)
       timer = window.setTimeout(() => {
         if ("requestIdleCallback" in window)
-          idle = requestIdleCallback(start, { timeout: 3000 })
+          idle = requestIdleCallback(start, { timeout: 200 })
         else start()
-      }, 1200)
+      }, 100)
     }
     defer()
     document.addEventListener("visibilitychange", defer)
@@ -160,6 +172,7 @@ export function EarthBackgroundRoot({
         {
           type: "earth-background-active",
           interactive: exploring,
+          rotating,
           active:
             !document.hidden &&
             (exploring ||
@@ -176,6 +189,7 @@ export function EarthBackgroundRoot({
         event.origin !== location.origin
       )
         return
+      if (event.data?.type === "earth-background-preview") setPreviewReady(true)
       if (event.data?.type === "earth-background-loaded") send()
       if (event.data?.type === "earth-background-ready") setReady(true)
       if (event.data?.type === "earth-background-exit") closeExplore()
@@ -183,6 +197,7 @@ export function EarthBackgroundRoot({
         closeButton.current?.focus({ preventScroll: true })
       if (event.data?.type === "earth-background-failed") {
         failed.current = true
+        setPreviewReady(false)
         setReady(false)
         setMounted(false)
       }
@@ -217,7 +232,7 @@ export function EarthBackgroundRoot({
       for (const element of document.querySelectorAll(
         "main canvas, main iframe, main video",
       )) {
-        if (!observed.has(element)) {
+        if (!observed.has(element) && !element.closest('[aria-hidden="true"]')) {
           observed.add(element)
           observer.observe(element)
         }
@@ -242,7 +257,15 @@ export function EarthBackgroundRoot({
       document.removeEventListener("visibilitychange", send)
       document.removeEventListener("fullscreenchange", send)
     }
-  }, [active, canRender, mounted, enabled, pathname, exploring, closeExplore])
+  }, [active, canRender, mounted, enabled, rotating, pathname, exploring, closeExplore])
+  const toggleRotation = () => {
+    setRotating(!rotating)
+    try {
+      localStorage.setItem(rotationKey, rotating ? "off" : "on")
+    } catch {
+      /* optional */
+    }
+  }
   const toggle = () => {
     setEnabled(!enabled)
     try {
@@ -253,7 +276,7 @@ export function EarthBackgroundRoot({
   }
   return (
     <MotionContext.Provider
-      value={{ allowed: allowed === true, enabled, toggle }}
+      value={{ allowed: allowed === true, enabled, toggle, rotating, toggleRotation }}
     >
       <Root $fullWindow={fullWindow}>
         {active && (
@@ -264,34 +287,18 @@ export function EarthBackgroundRoot({
             aria-label={exploring ? "Explore Earth" : undefined}
             data-earth-interactive={exploring}
             data-earth-background
-            data-earth-state={ready ? "ready" : "static"}
-            data-earth-poster={
-              allowed === false || (!enabled && !ready) || failed.current
+            data-earth-article={pathname.startsWith("/blog/")}
+            data-earth-starting={
+              !ready && !failed.current &&
+              (exploring || (enabled && !mediaVisible && allowed !== false))
             }
+            data-earth-preview={previewReady || undefined}
+            data-earth-state={ready ? "ready" : "idle"}
           >
-            <noscript>
-              <style>
-                {"[data-earth-background] img { opacity: 1 !important; }"}
-              </style>
-            </noscript>
-            <picture>
-              <source
-                media="(max-width: 767px)"
-                srcSet="/earth-background/poster-mobile.webp"
-              />
-              <img
-                src="/earth-background/poster.webp"
-                alt=""
-                width="1440"
-                height="900"
-                decoding="async"
-                fetchPriority="low"
-              />
-            </picture>
             {canRender && mounted && (
               <iframe
                 ref={frame}
-                src="/harp/earth-background.html"
+                src={openingScene}
                 title={
                   exploring
                     ? "Interactive Earth globe"
@@ -315,7 +322,7 @@ export function EarthBackgroundRoot({
                     type="button"
                     onClick={closeExplore}
                   >
-                    Back to article
+                    Back to page
                   </button>
                   <button
                     type="button"
@@ -362,14 +369,19 @@ export function EarthBackgroundRoot({
 }
 
 export default function EarthBackground() {
-  const { allowed, enabled, toggle } = useContext(MotionContext)
+  const { allowed, enabled, toggle, rotating, toggleRotation } = useContext(MotionContext)
   return (
     <Controls>
       <a href="/earth-background/credits.html">Earth imagery</a>
       {allowed && (
-        <button type="button" onClick={toggle}>
-          {enabled ? "Pause Earth background" : "Animate Earth background"}
-        </button>
+        <>
+          <button type="button" onClick={toggle}>
+            {enabled ? "Pause Earth background" : "Animate Earth background"}
+          </button>
+          <button type="button" aria-pressed={rotating} onClick={toggleRotation}>
+            Rotate Earth · {rotating ? "On" : "Off"}
+          </button>
+        </>
       )}
     </Controls>
   )
@@ -387,41 +399,27 @@ const Backdrop = styled.div`
   overflow: hidden;
   pointer-events: none;
   user-select: none;
-  background: #000;
+  background: var(--color-post-background, #161b22);
   contain: strict;
+  &[data-earth-starting="true"] {
+    background: ${surface.background};
+  }
+  &[data-earth-starting="true"]::after {
+    display: none;
+  }
   iframe {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
   }
-  img {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    height: 100%;
-    width: auto;
-    max-width: none;
-    opacity: 0;
-  }
-  &[data-earth-poster="true"] img {
-    opacity: 1;
-  }
-  @media (max-width: 767px),
-    (pointer: coarse),
-    (prefers-reduced-motion: reduce) {
-    img {
-      opacity: 1;
-    }
-  }
   iframe {
     border: 0;
-    opacity: 0;
-    transition: opacity 1.2s;
+    visibility: hidden;
   }
+  &[data-earth-preview="true"] iframe,
   &[data-earth-state="ready"] iframe {
-    opacity: 1;
+    visibility: visible;
   }
   &::after {
     content: "";
@@ -452,22 +450,17 @@ const Backdrop = styled.div`
       background: rgba(28, 28, 28, 0.7);
     }
   }
+  &[data-earth-article="true"]::after {
+    display: none;
+  }
   &[data-earth-interactive="true"] {
     z-index: 1000;
     pointer-events: auto;
     &::after {
       display: none;
     }
-    img {
-      opacity: 0 !important;
-    }
     iframe {
       touch-action: none;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    iframe {
-      transition: none;
     }
   }
 `

@@ -4,10 +4,11 @@ The Earth renderer is authored in the sibling `xyz-threejs` checkout. This site 
 
 ## Source and ownership
 
-- `../xyz-threejs/@xyzmaps/harp-examples/src/earth/main.ts` creates the map, terrain source, controls, lifecycle listeners, and the compatibility facade `map.earth`.
-- The runtime coordinates imagery, elevation sampling, buildings, atmosphere, environment, and UI modules. Materials are created through `DataSource.createTileMaterial`; harp tiles own geometry and material disposal. Shared imagery textures belong to the imagery resource manager. Effect textures belong to the effects subsystem.
+- `../xyz-threejs/@xyzmaps/harp-examples/src/earth/main.ts` uses `@xyzmaps/harp-earth` to create the map, attach the runtime and expose `map.earth`. The example retains the controls, comparison image, survey blending policy, lifecycle listeners, diagnostics and opening flight.
+- The package coordinates imagery, elevation sampling, buildings, atmosphere and environment. It accepts an optional control factory. Materials are created through `DataSource.createTileMaterial`; harp tiles own geometry and material disposal. Shared imagery textures belong to the imagery resource manager. Effect textures belong to the effects subsystem.
 - Terrain and buildings both use `TileDataSource`, `DataProvider`, harp's worker services, and the native visible-tile/cache lifecycle. Building footprint decoding produces `DecodedTile` buffers and a shader technique; the separate building worker and its independent tile cache have been retired.
-- `prepareRenderTiles` runs after tile selection and geometry creation, before drawing. Terrain continuity updates only when the mesh signature changes; imagery uniforms update before the first visible draw. `beforeCameraUpdate` applies camera clearance before camera matrices and visibility are computed.
+- `prepareRenderTiles` runs after tile selection and geometry creation, before drawing. Shared terrain edges update when the tile cover changes or an edge is moving. At a mixed-resolution boundary, the coarser mesh temporarily splits the faces touching the edge so both sides can follow the same heights. Picking and elevation sampling use the split triangles until the original mesh takes over. Imagery uniforms update before the first visible draw. `beforeCameraUpdate` applies camera clearance before camera matrices and visibility are computed.
+- Earth diagnostics report both elevation queries at the pin. `displayed` intersects the terrain currently drawn, including geomorphs, stitched edges, and LiDAR. `source` samples the best loaded finished terrain, including provider feathering, by intersecting the original triangles at the requested coordinates. Continuous photomeshes without classified ground leave the displayed value empty where the visible photomesh masks the terrain. The source result includes its dataset, revision, and native resolution level. Both queries are read-only. The existing `getHeight()` still provides the fallback behavior used by the camera and foundations.
 - The browser's `earth-ready` event carries `{map, THREE}`. Regression tests attach a listener before navigation; production code does not publish a global map. `map.earth` remains the controls/diagnostics facade.
 
 The older `globe-atmosphere` source directory contains pre-existing local work and is preserved. The served example delegates to `earth/main.ts`; the older implementation is not bundled.
@@ -50,7 +51,17 @@ The implementation draws on [Guerrilla's Nubis weather/Perlin-Worley approach](h
 
 ## Source release
 
-The renderer source for this deployment is [nicholasmullikin/xyz-threejs, 9782956d](https://github.com/nicholasmullikin/xyz-threejs/commit/9782956d704e89c60942e6c506dd26d22f3f2b18). The checked-in manifest records the revision and checksums of all 815 build inputs.
+The [build manifest](../static/harp/earth-build.json) pins the renderer by full Git commit in [the Earth fork](https://github.com/nicholasmullikin/xyz-threejs). Publish that commit to the fork before releasing the site. CI fetches the pinned commit, checks every input including the Yarn lockfile, and runs the terrain and Earth unit tests against it.
+
+Run these commands in the site checkout to inspect the current release and verify it against the sibling renderer checkout.
+
+```sh
+node scripts/import-earth.cjs --verify
+node scripts/verify-earth-source.cjs
+node -e 'const m=require("./static/harp/earth-build.json"); console.log({revision:m.sourceRevision,inputs:Object.keys(m.inputs).length,assets:Object.keys(m.assets).length,retained:m.retainedAssets?.length || 0})'
+```
+
+Stage the complete `static/harp` directory together. CI verifies files from the Git checkout so a missing hashed worker or entry fails the build.
 
 ## Build and import
 
@@ -69,13 +80,23 @@ pnpm sync:harp
 
 ## Validation
 
+Run `pnpm test:maps:nasa` for a [NASA EPIC comparison](../scripts/fixtures/epic/README.md) with aligned photographs, interactive sliders, heatmaps and numeric regression checks.
+
+Run `node scripts/check-earth-extraction.cjs /tmp/earth-run` with `EARTH_PREVIEW_URL` set to each build in turn. Use a separate directory per run. Each run writes eight PNGs and matching JSON measurements. Serve the site assets at the same origin as the renderer. The fixture rejects outside requests and selects relief so clouds and live data cannot obscure terrain changes.
+
+
 ```sh
 pnpm test:maps
 pnpm typecheck:maps
 pnpm lint:maps
 pnpm format:check:maps
 pnpm test:maps:browser
+pnpm test:maps:browser-source
 ```
+
+For a site-only check, serve the production `public` directory on port 8011 and run `pnpm test:maps:smoke`. This checks article cards without JavaScript, theme preferences, local route exclusion, the WebGL fallback and a controlled terrain handoff. It needs Chromium and works without a sibling checkout or token. The live `test:maps:browser` suite also runs from the site alone. Run `test:maps:browser-source` in addition for the three cloud checks that load shader source.
+
+The splat picker runs only under `pnpm develop`. Run `EARTH_PREVIEW_URL=http://127.0.0.1:8000 node scripts/check-splat-crop.cjs` against it. Reload the tab after changing the source file to start a new editing session.
 
 Offline tests cover seams, DEM interpolation, ancestor UVs, the optical-depth LUT, building courtyards/heights, disposal, cloud atlas periodicity/gutters, bounded cloud work, and safe imports. Browser checks require the preview and a public Mapbox token from `GATSBY_MAPBOX_TOKEN` or `.env.development`. Error reports redact token values. `EARTH_PREVIEW_URL` defaults to `http://127.0.0.1:8011`. `HARP_ASSET_ROOT` overrides the standalone continuity-test assets.
 
@@ -93,35 +114,13 @@ The map's low-resolution fallback image is supplied by the site's existing `/img
 
 ## Blog background
 
-`gatsby-browser.js` and `gatsby-ssr.js` share `EarthBackgroundRoot` through
-Gatsby's `wrapPageElement`. This wrapper persists across article navigation. It
-owns the decorative iframe, while each article's footer exposes the shared pause
-preference. The fixed layer has no pointer events and sits behind navigation and
-content. Light/dark scrims use 78%/70% opacity over the reading column and much
-less at the margins. Non-post routes release the iframe.
+Gatsby's `EarthBackgroundRoot` owns a persistent iframe on eligible routes. The full-window Earth page and thumbnail generator skip this background. The iframe loads the same `rendering_globe-atmosphere.html` entry as the viewer with `backdrop=1`. Both use `@xyzmaps/harp-earth`. The example's `demo-backdrop.ts` handles parent messages, rotation, input and scheduling. The backing buffer is capped at 1.1 million pixels. The timer targets 15 frames per second while reading and 30 during exploration.
 
-The fixed **Explore Earth** button brings that same iframe above the article and
-removes the reading scrim. Native harp MapControls handle drag and wheel/pinch
-zoom. Arrow keys rotate, plus/minus zoom, Home resets, and Escape returns to the
-article. The toolbar offers the same zoom/reset actions and a Back button. The
-article is inert and scrolling is locked during exploration; focus returns to
-the launcher on exit. Camera latitude, longitude, distance and heading persist
-when returning to reading. Zoom is bounded to orbital distances of 2–30 million
-meters, since this background does not load ground-level terrain or building tiles.
+The Explore Earth button brings that iframe above the article. The parent pauses it during scrolling, while hidden or when another visible media element needs the viewport. Reduced motion, Save-Data, slow connections and devices reporting four or fewer cores or 4 GiB or less memory suppress automatic startup. The parent and iframe validate message origin and source.
 
-Automatic spin pauses while exploring. Active gestures render at up to 30 FPS
-(15 FPS after the slow-device budget reduction), then return to the normal idle
-budget. Hidden tabs still pause. Devices with a static default can explicitly
-open Explore Earth; exiting releases their renderer and restores the poster.
+### Separate orbital demo
 
-The background runs the actual renderer. Its source entry point is
-`../xyz-threejs/@xyzmaps/harp-examples/src/earth/background.ts`, bundled into
-the content-hashed `earth-background.bundle.<hash>.js` in `static/harp` (with a legacy fixed-name alias). It shares MapView, `imagery.js`,
-`atmosphere.js`, `environment.js`, `clouds.js` and `cloud-reconstruction.js` with the
-interactive demo. The earlier standalone sphere shader has been removed. The
-background uses the existing high-resolution orbital globe material rather than
-starting terrain/building tile sources at a fixed orbital altitude. It requires
-no Mapbox token or tile decoder worker.
+The standalone `earth-background.html` page uses `@xyzmaps/harp-earth/orbital` through the example's `background.ts`. It has its own orbital camera, imagery and performance settings. Use the full viewer in an iframe for blog performance comparisons.
 
 The background uses a fixed 40-degree vertical field of view: resizing and then
 reloading at the same viewport size must produce the same projection. The
@@ -290,7 +289,7 @@ Night lighting combines NASA Black Marble radiance at distance, grouped facade w
 
 The source checkout includes `scripts/build-street-lamps.py`, `scripts/build-lidar-index.py`, `scripts/build-survey-directory.py`, and `scripts/build-lunar-albedo.py` to reproduce the derived assets. Open the attribution at the bottom of the demo and choose **Sources** for the source organizations, per-layer licenses and attribution.
 
-Run `EARTH_PREVIEW_URL=http://localhost:8014 node scripts/check-earth-photomesh.cjs` to exercise a 150 m approach in Helsinki and Luxembourg on Chromium and Firefox WebGL 1. The check reads the rendered survey stencil, samples the center of the screen while children arrive, and verifies that disabling the source removes every covered pixel.
+Run `EARTH_PREVIEW_URL=http://localhost:8014 node scripts/check-earth-photomesh.cjs` to exercise a 150 m approach in Helsinki and Luxembourg on Chromium and Firefox WebGL 1. The check reads the rendered survey stencil while children arrive, compares it with displayed elevation, and verifies that disabling the source clears the stencil and exposes native elevation again.
 
 ### Replaying orbit-to-ground flights
 

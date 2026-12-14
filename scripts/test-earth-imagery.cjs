@@ -46,6 +46,24 @@ test("feedback uses nearest surface and matches projected texels per pixel", () 
   assert.ok(clipped.every(s => Number.isFinite(s.z) && s.z <= 20))
 })
 
+test("redirected height offsets change which terrain occludes imagery", () => {
+  const sample = createCoverage(THREE)
+  const camera = new THREE.PerspectiveCamera(90, 1, 0.5, 1000)
+  camera.position.z = 10
+  camera.updateMatrixWorld()
+  const map = { canvas: { width: 480, height: 480 }, camera }
+  const ridge = plane(15, 0), plain = plane(14, -1)
+  const g = ridge.objects[0].geometry
+  const offsets = new THREE.BufferAttribute(new Int16Array(9), 1, true)
+  g.attributes.terrainSourceOffset = offsets
+  g.userData = { terrainTransition: { factor: 1, delta: offsets.array } }
+  const nearest = () => new Set(sample(map, [ridge, plain]).map(s => s.tile))
+  assert.deepEqual(nearest(), new Set([ridge]))
+  offsets.array.fill(-2)
+  offsets.needsUpdate = true
+  assert.deepEqual(nearest(), new Set([plain]))
+})
+
 test("base imagery fits the shared page limit and covers every visible mesh", () => {
   const tiles = []
   for (let x = 0; x < 16; x++) {
@@ -867,7 +885,7 @@ test("local page encoding bounds canceling jobs and releases every caller on fai
 })
 
 test("both checked-in page encoders preserve mip lengths, north-up snapshots and source detail", async () => {
-  const { source } = require("./lib/earth-source.cjs")
+  const { example } = require("./lib/earth-source.cjs")
   const fs = require("node:fs/promises"),
     path = require("node:path")
   const { makeTexture } = load("compressed-pages"),
@@ -885,7 +903,7 @@ test("both checked-in page encoders preserve mip lengths, north-up snapshots and
   for (const codec of ["bc7", "etc2"]) {
     const { instance } = await WebAssembly.instantiate(
       await fs.readFile(
-        path.join(source, "resources", "page-" + codec + ".wasm"),
+        path.join(example, "resources", "page-" + codec + ".wasm"),
       ),
     )
     const native = instance.exports,

@@ -17,17 +17,62 @@ Supports two reduction modes:
   spatial median (radius = the ``--center-quantile`` distance percentile),
   *then* applies ``--max-splats``. This strips floaters and ground/edge
   garbage for the thumbnail render.
+* ``--crop-box XMIN XMAX YMIN YMAX ZMIN ZMAX`` restricts to splats inside an
+  explicit axis-aligned box *before* ``--max-splats``, so the whole decimation
+  budget lands inside the region you care about instead of being spent on
+  floaters across the full scene. The box is in the same coordinate frame the
+  output is rendered in, so pair it with ``--recenter`` and read the bounds off
+  the interactive crop picker.
+* ``--rotate RX RY RZ`` (degrees, three.js ``"XYZ"`` Euler order, i.e. matrix
+  ``Rx @ Ry @ Rz``) rotates positions and splat orientations after
+  ``--recenter`` and before any cropping, matching the crop picker's rotation
+  sliders. Higher-order SH bands aren't rotated; .splat only keeps the DC
+  color, so that doesn't matter here.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
+import os
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
 SH_C0 = 0.28209479177387814
+
+
+def quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Hamilton product of (w, x, y, z) quaternions; broadcasts over rows."""
+    aw, ax, ay, az = np.moveaxis(a, -1, 0)
+    bw, bx, by, bz = np.moveaxis(b, -1, 0)
+    return np.stack(
+        [
+            aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+        ],
+        axis=-1,
+    )
+
+
+def euler_xyz(degrees: list[float]) -> tuple[np.ndarray, np.ndarray]:
+    """Returns (3x3 matrix, (w, x, y, z) quaternion) for three.js "XYZ" order."""
+    rx, ry, rz = np.radians(degrees)
+    cx, sx, cy, sy, cz, sz = (
+        np.cos(rx), np.sin(rx), np.cos(ry), np.sin(ry), np.cos(rz), np.sin(rz)
+    )
+    mx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    my = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    mz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+    qx = np.array([np.cos(rx / 2), np.sin(rx / 2), 0, 0])
+    qy = np.array([np.cos(ry / 2), 0, np.sin(ry / 2), 0])
+    qz = np.array([np.cos(rz / 2), 0, 0, np.sin(rz / 2)])
+    return mx @ my @ mz, quat_mul(quat_mul(qx, qy), qz)
 
 
 def parse_header(path: Path) -> tuple[int, list[tuple[str, str]], int]:
@@ -92,6 +137,8 @@ def load_splats(path: Path) -> dict[str, np.ndarray]:
 def to_splat_bytes(data: dict[str, np.ndarray]) -> bytes:
     pos = data["pos"]
     scale = np.exp(data["scale"]).astype(np.float32)
+    if not np.isfinite(scale).all():
+        raise ValueError("conversion produced non-finite scales")
 
     rgb = np.clip((0.5 + SH_C0 * data["f_dc"]) * 255.0, 0.0, 255.0).astype(np.uint8)
     alpha = np.clip(
@@ -147,6 +194,24 @@ def select_indices(data: dict[str, np.ndarray], args) -> np.ndarray:
             file=sys.stderr,
         )
 
+    if args.crop_box is not None:
+        xmin, xmax, ymin, ymax, zmin, zmax = args.crop_box
+        pos = data["pos"]
+        box_mask = (
+            (pos[:, 0] >= xmin)
+            & (pos[:, 0] <= xmax)
+            & (pos[:, 1] >= ymin)
+            & (pos[:, 1] <= ymax)
+            & (pos[:, 2] >= zmin)
+            & (pos[:, 2] <= zmax)
+        )
+        keep &= box_mask
+        print(
+            f"crop box: kept {keep.sum():,}/{n:,} "
+            f"(x=[{xmin},{xmax}] y=[{ymin},{ymax}] z=[{zmin},{zmax}])",
+            file=sys.stderr,
+        )
+
     if args.max_splats and keep.sum() > args.max_splats:
         imp = importance(data)
         imp_keep = imp.copy()
@@ -182,11 +247,37 @@ def main() -> int:
         help="quantile of distance-from-median to keep (default 0.25)",
     )
     ap.add_argument(
+        "--crop-box",
+        type=float,
+        nargs=6,
+        metavar=("XMIN", "XMAX", "YMIN", "YMAX", "ZMIN", "ZMAX"),
+        default=None,
+        help="keep only splats inside this axis-aligned box (applied after "
+        "--recenter and --rotate, before --max-splats)",
+    )
+    ap.add_argument(
+        "--rotate",
+        type=float,
+        nargs=3,
+        metavar=("RX", "RY", "RZ"),
+        default=None,
+        help="rotate the scene by these Euler angles in degrees (three.js "
+        "'XYZ' order), applied after --recenter and before cropping",
+    )
+    ap.add_argument(
         "--recenter",
         action="store_true",
         help="subtract the spatial median from all positions so the splat sits at the origin",
     )
     args = ap.parse_args()
+
+    if args.max_splats < 0:
+        ap.error("--max-splats must be zero or greater")
+    if args.crop_box is not None:
+        if not all(math.isfinite(value) for value in args.crop_box):
+            ap.error("--crop-box bounds must be finite")
+        if any(args.crop_box[i] > args.crop_box[i + 1] for i in (0, 2, 4)):
+            ap.error("--crop-box minimum bounds must not exceed maximum bounds")
 
     data = load_splats(args.input)
     if args.recenter:
@@ -196,9 +287,22 @@ def main() -> int:
             f"recenter: subtracted median {median.tolist()} from positions",
             file=sys.stderr,
         )
+    if args.rotate is not None:
+        mat, q = euler_xyz(args.rotate)
+        data["pos"] = (data["pos"] @ mat.T).astype(np.float32)
+        data["rot"] = quat_mul(q, data["rot"]).astype(np.float32)
+        print(f"rotate: applied XYZ Euler {args.rotate} degrees", file=sys.stderr)
 
     idx = select_indices(data, args)
+    if not len(idx):
+        raise ValueError(
+            "selection contains no splats; refusing to write an empty scene"
+        )
     kept = {k: v[idx] for k, v in data.items()}
+    if any(not np.isfinite(values).all() for values in kept.values()):
+        raise ValueError(
+            "selection contains non-finite values; refusing to write an invalid scene"
+        )
 
     if args.center_only and args.recenter:
         # After filtering to the inliers, re-center on the inlier centroid so
@@ -213,8 +317,29 @@ def main() -> int:
         )
 
     blob = to_splat_bytes(kept)
+    if not np.isfinite(kept["pos"]).all():
+        raise ValueError("conversion produced non-finite values; refusing to write an invalid scene")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(blob)
+    if args.output.exists():
+        output_mode = stat.S_IMODE(args.output.stat().st_mode)
+    else:
+        mask = os.umask(0)
+        os.umask(mask)
+        output_mode = 0o666 & ~mask
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=args.output.parent, prefix=f".{args.output.name}.", delete=False
+        ) as f:
+            temp_path = Path(f.name)
+            os.fchmod(f.fileno(), output_mode)
+            f.write(blob)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_path, args.output)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
     print(
         f"wrote {len(idx):,} splats to {args.output} "
         f"({len(blob) / 1024 / 1024:.1f} MiB)",

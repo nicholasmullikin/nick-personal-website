@@ -47,15 +47,17 @@ export function RasterMapFallback(props: FallbackProperties) {
 export function MapGraphics({
   children,
   requiresWebGL2 = false,
+  openingSurface,
   ...fallback
 }: FallbackProperties & {
+  openingSurface?: React.ReactNode
   requiresWebGL2?: boolean
   children: React.ReactNode | ((version: MapGraphicsVersion) => React.ReactNode)
 }) {
   const [support, setSupport] = useState<GraphicsSupport | null>(null)
   useEffect(() => setSupport(graphicsSupport()), [])
   if (support === null)
-    return <div style={{ height: fallback.height ?? 400 }}>Loading map…</div>
+    return openingSurface ?? <div style={{ height: fallback.height ?? 400 }}>Loading map…</div>
   if (support === "unavailable" || (requiresWebGL2 && support !== "webgl2"))
     return <RasterMapFallback {...fallback} />
   return <>{typeof children === "function" ? children(support) : children}</>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 
 import type Post from "~/src/types/Post"
 
@@ -15,53 +15,29 @@ const useInfiniteScroll = ({
   maxPostNum: maxPostNumber = 10,
   offsetY = 400,
 }: UseInfiniteScrollProperties) => {
-  const [hasMore, setHasMore] = useState(false)
-  const [currentList, setCurrentList] = useState<Post[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  const [observerLoading, setObserverLoading] = useState(false)
-
-  const observer = useRef<IntersectionObserver | undefined>(undefined)
-
-  useLayoutEffect(() => {
-    if (posts.length === 0 || isLoading) return
-    setHasMore(posts.length > maxPostNumber)
-    setCurrentList(posts.slice(0, maxPostNumber))
-    setIsLoading(true)
-  }, [isLoading, posts, maxPostNumber])
+  const [visibleCount, setVisibleCount] = useState(maxPostNumber)
+  const currentList = posts.slice(0, visibleCount)
+  const hasMore = currentList.length < posts.length
 
   useEffect(() => {
-    const loadEdges = () => {
-      const currentLength = currentList.length
-      const more = currentLength < posts.length
-      const nextEdges = more
-        ? posts.slice(currentLength, currentLength + maxPostNumber)
-        : []
-      setHasMore(more)
-      setCurrentList([...currentList, ...nextEdges])
-    }
-
     const scrollEdgeElement = scrollEdgeRef.current
+    if (!scrollEdgeElement || !hasMore) return
 
     const option = {
       rootMargin: `0px 0px ${offsetY}px 0px`,
       threshold: [0],
     }
 
-    observer.current = new IntersectionObserver(entries => {
-      if (!hasMore) return
-      for (const entry of entries) {
-        if (!observerLoading) {
-          setObserverLoading(true)
-          continue
-        }
-        if (entry.isIntersecting) loadEdges()
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisibleCount(count => count + maxPostNumber)
       }
     }, option)
 
-    observer.current.observe(scrollEdgeElement!)
+    observer.observe(scrollEdgeElement)
 
-    return () => observer.current && observer.current.disconnect()
-  })
+    return () => observer.disconnect()
+  }, [hasMore, maxPostNumber, offsetY, scrollEdgeRef, visibleCount])
 
   return currentList
 }

@@ -141,3 +141,46 @@ test("ground decimation bounds reconstruction error and keeps gaps open", () => 
       else assert.ok(Math.abs(smallZ - fullZ) < 0.221)
     }
 })
+
+test("a partial LiDAR replacement enters from the prior patch and retreats to ordinary terrain", () => {
+  const THREE = require("three")
+  const { createLidarPatch } = load("lidar-surface.js")
+  const { lidarEnterDistance, lidarExitDistance } = load("survey-budget.js")
+  const tile = { x: 21000, y: 52000, z: 17 }
+  const raster = createRaster(8)
+  for (let y = 0; y <= 8; y++)
+    for (let x = 0; x <= 8; x++) raster.add(x / 8, y / 8, 180)
+  const material = new THREE.ShaderMaterial()
+  const map = { mapAnchors: new THREE.Group(), targetDistance: lidarEnterDistance, update() {} }
+  let terrainHeight = 100, revision = 1
+  const ordinary = () => terrainHeight
+  const ground = {
+    sourceAtMercator: ordinary,
+    nativeAtMercator: ordinary,
+    revisionForTile: () => revision,
+  }
+  const patch = createLidarPatch(THREE, map, () => ({ material, tile }), ground, tile,
+    raster.mesh(tileFrame(tile.x, tile.y, tile.z).metres), { height: () => 140 })
+  const renderedHeight = () => {
+    const g = patch.record.mesh.geometry
+    return g.attributes.position.getZ(40) + patch.blend * g.attributes.terrainSourceOffset.getX(40)
+  }
+  try {
+    patch.bind(0)
+    assert.equal(renderedHeight(), 140)
+    patch.bind(420)
+    assert.equal(renderedHeight(), 180)
+    map.targetDistance = lidarExitDistance - 1e-6
+    patch.bind(421)
+    assert.ok(Math.abs(renderedHeight() - 100) < 0.001)
+    assert.ok(Math.abs(patch.height(0.5, 0.5) - 100) < 0.001)
+    terrainHeight = 115
+    revision++
+    patch.bind(422)
+    assert.ok(Math.abs(renderedHeight() - 115) < 0.001)
+    assert.ok(Math.abs(patch.height(0.5, 0.5) - 115) < 0.001)
+  } finally {
+    patch.dispose()
+    material.dispose()
+  }
+})

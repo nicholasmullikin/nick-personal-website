@@ -11,9 +11,8 @@ exports.onRenderBody = ({ setHtmlAttributes, setPreBodyComponents }) => {
           (() => {    
             window.__onThemeChange = function() {};      
 
-            function setTheme(newTheme) {                  
+            function applyTheme(newTheme) {
               window.__theme = newTheme;                  
-              preferredTheme = newTheme;                  
               document.body.className = newTheme;
               document.body.dataset.theme = newTheme;                 
               window.__onThemeChange(newTheme);                
@@ -26,7 +25,8 @@ exports.onRenderBody = ({ setHtmlAttributes, setPreBodyComponents }) => {
             } catch (err) {}
 
             window.__setPreferredTheme = newTheme => {
-              setTheme(newTheme)
+              preferredTheme = newTheme
+              applyTheme(newTheme)
 
               try {
                 localStorage.setItem('theme', newTheme)
@@ -36,10 +36,10 @@ exports.onRenderBody = ({ setHtmlAttributes, setPreBodyComponents }) => {
             let darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
 
             darkQuery.addEventListener('change', e => {
-              window.__setPreferredTheme(e.matches ? 'dark' : 'light')
+              if (!preferredTheme) applyTheme(e.matches ? 'dark' : 'light')
             })
 
-            setTheme(preferredTheme || (darkQuery.matches ? 'dark' : 'light'))
+            applyTheme(preferredTheme || (darkQuery.matches ? 'dark' : 'light'))
           })()
         `,
       },

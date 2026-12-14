@@ -17,7 +17,7 @@ const { name, homepage } = packageJSON
 
 const Layout: React.FC<
   React.PropsWithChildren<{ earthBackground?: boolean; fullWindow?: boolean }>
-> = ({ children, earthBackground = false, fullWindow = false }) => {
+> = ({ children, earthBackground = true, fullWindow = false }) => {
   const { theme, themeToggler } = useTheme()
   const { title, author } = useSiteMetadata()
   const copyrightString = `Copyright © ${author}. Built with `

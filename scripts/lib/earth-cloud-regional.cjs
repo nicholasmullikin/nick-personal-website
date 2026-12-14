@@ -18,6 +18,7 @@ function sampleRegionalCloudGradients({ noiseGLSL, densityGLSL }) {
       cloudMap: { value: coverage },
       cloudPreset: { value: 0 },
       cloudTime: { value: 12 },
+      cloudPixelAngle: { value: 0.060 * 6378.137 / (480 * 480) },
       band: { value: band },
     },
     depthTest: false,
@@ -117,12 +118,14 @@ function sampleCloudDescent({ noiseGLSL, densityGLSL }) {
       cloudPreset: { value: 0 },
       cloudTime: { value: 30 },
       distanceToEye: { value: 0 },
+      cloudPixelAngle: { value: 2 * Math.tan(Math.PI / 9) / 480 },
     },
     vertexShader: `varying vec2 location;
       void main(){location=position.xy;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader: `precision highp float; varying vec2 location;
-      const float planetRadius=6378.137,cloudCameraAltitude=480.;
+      const float planetRadius=6378.137;
       uniform sampler2D cloudMap; uniform float cloudTime,distanceToEye;
+      #define cloudCameraAltitude distanceToEye
       vec2 earthUv(vec3 p){vec3 n=normalize(p);return vec2(atan(n.y,n.x)/6.2831853+.5,asin(clamp(n.z,-1.,1.))/3.14159265+.5);}
       ${noiseGLSL}
       ${densityGLSL}

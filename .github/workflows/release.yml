@@ -6,42 +6,79 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: site
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: site/.nvmrc
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Verify committed Earth assets
+        id: earth
+        run: |
+          node scripts/import-earth.cjs --verify
+          node -e 'const {sourceRevision:r}=require("./static/harp/earth-build.json"); if (!/^[0-9a-f]{40}$/.test(r)) throw Error("Expected a full renderer commit"); console.log("revision="+r)' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: nicholasmullikin/xyz-threejs
+          ref: ${{ steps.earth.outputs.revision }}
+          path: xyz-threejs
+          persist-credentials: false
+      - name: Check renderer inputs and install locked dependencies
+        run: |
+          node scripts/verify-earth-source.cjs
+          cd ../xyz-threejs
+          node .yarn/releases/yarn-4.9.2.cjs install --immutable
+      - run: pnpm build
+      - run: pnpm typecheck:maps
+      - run: pnpm lint
+      - run: pnpm test:maps
+      - name: Test scene exports
+        run: |
+          python3 -m pip install numpy
+          python3 scripts/test-ply-to-splat.py
+      - name: Test the built site and terrain handoff without live map credentials
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          python3 -m http.server 8011 --bind 127.0.0.1 --directory public &
+          trap 'kill $!' EXIT
+          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8011/ -o /dev/null
+          HARP_SOURCE_ROOT=/nonexistent pnpm test:maps:smoke
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       issues: write
       pull-requests: write
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
-
-      - name: Install Dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build
-        run: pnpm build
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Type check
-        run: pnpm typecheck
-
-      - name: Release
-        uses: cycjimmy/semantic-release-action@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

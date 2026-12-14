@@ -143,7 +143,20 @@ test("indexed elevations use the finest local mesh and invalidate affected build
   assert.equal(sample(-140), 10)
   update(local)
   assert.equal(sample(-140), 75)
+  const geometry = local.objects[0].geometry
+  const offsets = new THREE.BufferAttribute(new Int16Array(4), 1, true)
+  geometry.setAttribute("terrainSourceOffset", offsets)
+  geometry.userData.terrainTransition = { factor: 1, delta: offsets.array }
+  const beforeCoverage = update(local)
+  const beforeRetreat = rev(1, 6)
+  offsets.array.fill(-2)
+  offsets.needsUpdate = true
+  const afterCoverage = update(local)
+  assert.ok(afterCoverage > beforeCoverage)
   const beforeDisposal = rev(1, 6)
+  assert.notEqual(beforeDisposal, beforeRetreat)
+  assert.equal(update(local), afterCoverage)
+  assert.equal(rev(1, 6), beforeDisposal)
   local.disposed = true
   update(far)
   assert.equal(sample(-140), 10)
@@ -292,4 +305,157 @@ test("water ripples grow downwind of a surveyed shoreline", () => {
   assert.ok(out[row + 40] < out[row + 110])
   fillFetch(mask, SIDE, Array(16).fill(false), 10, out)
   assert.ok(out.every(value => value === 255))
+})
+
+test("explicit elevation separates the displayed mesh from the accepted source", () => {
+  const { createElevation } = require("./lib/earth-source.cjs").load("elevation.js")
+  const { createTerrainPicker } = require("./lib/earth-source.cjs").load("terrain-picking.js")
+  const cache = new Map()
+  const source = {
+    maxDataLevel: 17,
+    getCachedElevationTile: (row, column, level) => cache.get(level + "/" + column + "/" + row),
+  }
+  const { elevationProvider: query, update } = createElevation(THREE, {}, source)
+  const level = 16, n = 2 ** level, column = n / 2, row = n / 2
+  const geo = { longitude: 180 / n, latitude: Math.atan(Math.sinh(-Math.PI / n)) * 180 / Math.PI }
+  const lat = geo.latitude * Math.PI / 180, lon = geo.longitude * Math.PI / 180
+  const up = new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat))
+  const east = new THREE.Vector3(-Math.sin(lon), Math.cos(lon), 0)
+  const matrix = new THREE.Matrix4().makeBasis(east, up.clone().cross(east), up)
+  const ray = new THREE.Ray(up.clone().multiplyScalar(R + 100000), up.clone().negate())
+  const pick = createTerrainPicker(THREE)
+  function add(z, x, y, height, provider, metadata = {}) {
+    const geometry = new THREE.PlaneGeometry(32, 32, 2, 2).translate(0, 0, height)
+    geometry.userData.attributeMetadata = { position: { terrainProvider: provider, ...metadata } }
+    const mesh = new THREE.Mesh(geometry)
+    const tile = {
+      tileKey: { level: z, column: x, row: y },
+      objects: [mesh],
+      center: up.clone().multiplyScalar(R),
+      boundingBox: { getRotationMatrix: () => matrix.clone() },
+    }
+    cache.set(z + "/" + x + "/" + y, tile)
+    return tile
+  }
+  const coarse = add(level, column, row, 0, 2)
+  const draw = tile => update({ renderedTiles: new Map(tile ? [[0, tile]] : []) })
+  const height = (mode) => query.queryElevation(geo, mode)
+  draw(coarse)
+  assert.ok(Math.abs(height("displayed").height) < 0.001)
+  assert.equal(height("displayed").sourceId, "mapterhorn")
+  assert.ok(Math.abs(height("source").height) < 0.001)
+
+  const survey = add(level, column, row, 80, 3)
+  const promoted = height("source")
+  assert.equal(promoted.sourceId, "regional-pack")
+  assert.ok(Math.abs(promoted.height - 80) < 0.001)
+  assert.notEqual(promoted.sourceRevision, height("displayed").sourceRevision)
+  assert.ok(Math.abs(height("displayed").height) < 0.001)
+  const { geometry } = survey.objects[0]
+  const morph = { delta: new Float32Array(9).fill(-80), min: -80, max: -80, factor: 1 }
+  geometry.userData.terrainTransition = morph
+  const record = {
+    tile: survey,
+    mesh: survey.objects[0],
+    position: geometry.attributes.position,
+    matrix: matrix.clone().setPosition(survey.center),
+  }
+  for (const factor of [1, 0.7, 0.5, 0.6, 0.25, 0]) {
+    morph.factor = factor
+    draw(survey)
+    const displayed = height("displayed")
+    assert.equal(displayed.sourceRevision, promoted.sourceRevision)
+    assert.deepEqual(height("source"), promoted)
+    assert.ok(Math.abs(displayed.height - (pick(ray, [record]).length() - R)) < 0.001)
+    assert.ok(Math.abs(displayed.height - 80 * (1 - factor)) < 0.001)
+  }
+  const crop = add(level + 1, column * 2 + 1, row * 2 + 1, 80, 3, {
+    terrainSourceLevel: level, terrainSourceRevision: promoted.sourceRevision,
+  })
+  draw()
+  assert.equal(height("displayed"), undefined)
+  assert.deepEqual(height("source"), promoted)
+  survey.disposed = true
+  const inherited = height("source")
+  assert.equal(inherited.sourceRevision, promoted.sourceRevision)
+  assert.equal(inherited.sourceLevel, promoted.sourceLevel)
+  assert.ok(Math.abs(inherited.height - promoted.height) < 0.001)
+  crop.disposed = true
+  assert.equal(height("source"), undefined)
+
+  // The fixture point is just southeast of (0, 0) at both zoom levels.
+  add(10, 512, 512, 20, 1)
+  const fine = add(14, 8192, 8192, 180, 2)
+  for (const preferOpen of [false, true]) {
+    source.usesOpenBase = preferOpen
+    assert.equal(height("source").sourceId, "mapterhorn")
+    assert.ok(Math.abs(height("source").height - 180) < 0.001)
+  }
+  // A cropped tile at equal native resolution uses provider preference.
+  fine.objects[0].geometry.userData.attributeMetadata.position.terrainNativeSourceLevel = 10
+  assert.equal(height("source").sourceId, "mapterhorn")
+  source.usesOpenBase = false
+  assert.equal(height("source").sourceId, "mapbox")
+})
+
+test("settled coarse terrain uses the geographic ray for both elevation modes", () => {
+  const { createElevation } = require("./lib/earth-source.cjs").load("elevation.js")
+  const geometry = new THREE.PlaneGeometry(1200000, 1200000, 2, 2)
+  geometry.attributes.position.setZ(4, 1600)
+  const tile = {
+    tileKey: { level: 5, column: 16, row: 16 },
+    objects: [new THREE.Mesh(geometry)],
+    center: new THREE.Vector3(R, 0, 0),
+    boundingBox: {
+      getRotationMatrix: () => new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0),
+      ),
+    },
+  }
+  const source = {
+    maxDataLevel: 5,
+    getCachedElevationTile: (row, column, level) =>
+      level === 5 && column === 16 && row === 16 ? tile : undefined,
+  }
+  const earth = createElevation(THREE, {}, source)
+  earth.update({ renderedTiles: new Map([[0, tile]]) })
+  const geo = { latitude: -3, longitude: 3.75 }
+  const displayed = earth.elevationProvider.queryElevation(geo, "displayed")
+  const finished = earth.elevationProvider.queryElevation(geo, "source")
+  assert.ok(displayed && finished)
+  assert.ok(Math.abs(displayed.height - finished.height) < 0.001)
+  assert.equal(displayed.sourceRevision, finished.sourceRevision)
+
+  earth.setSurvey({ pick() {}, masksTerrain: () => true })
+  assert.equal(earth.elevationProvider.queryElevation(geo, "displayed"), undefined)
+  assert.deepEqual(earth.elevationProvider.queryElevation(geo, "source"), finished)
+})
+
+test("only visible photo triangles that write the terrain mask hide displayed elevation", () => {
+  const { createSurveyTerrainMask } = require("./lib/earth-source.cjs").load("survey-light.js")
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200)
+  camera.position.set(1000, 2000, 3000)
+  camera.updateMatrixWorld()
+  const group = new THREE.Group()
+  const material = new THREE.MeshBasicMaterial({ stencilWrite: true, stencilRef: 64 })
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), material)
+  mesh.position.z = -40
+  group.add(mesh)
+  group.updateMatrixWorld(true)
+  const opacity = { value: 1 }, clip = { value: 100 }
+  const mask = createSurveyTerrainMask(THREE, camera, group, opacity, clip, new THREE.Vector2(800, 800))
+  const ground = new THREE.Vector3(1000, 2000, 2940)
+  assert.equal(mask(ground), true)
+  assert.equal(mask(ground.clone().setX(1016)), false)
+  material.stencilWrite = false
+  assert.equal(mask(ground), false)
+  material.stencilWrite = true
+  mesh.visible = false
+  assert.equal(mask(ground), false)
+  mesh.visible = true
+  opacity.value = 0
+  assert.equal(mask(ground), false)
+  opacity.value = 1
+  clip.value = 30
+  assert.equal(mask(ground), false)
 })

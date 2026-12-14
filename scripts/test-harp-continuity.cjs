@@ -1,7 +1,9 @@
+const { example, terrainRequire, sourceRequire: packageRequire } = require("./lib/earth-source.cjs")
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const THREE = require("three")
-const { create } = require("./lib/earth-source.cjs").load("continuity.js")
+const { create } = terrainRequire("./continuity")
+const { createTerrainGeomorph, setTerrainRetreat, sampleNativeTerrain } = packageRequire("@xyzmaps/harp-terrain-datasource/geomorph/index.js")
 const W = 64,
   N = W - 1
 function tile(z, x, y, W = 64) {
@@ -32,6 +34,7 @@ function tile(z, x, y, W = 64) {
   geometry.setIndex(index)
   geometry.computeVertexNormals()
   const mesh = new THREE.Mesh(geometry)
+  mesh.userData.terrainSurface = true
   return {
     tileKey: { level: z, column: x, row: y },
     localTangentSpace: true,
@@ -374,10 +377,8 @@ test("cold terrain requests establish broad coverage before detail and retain a 
 
 test("cropped terrain retains the parent's triangulation below the native grid spacing", () => {
   const { cropParentSurface, parentPatchLayout } =
-    require("./lib/earth-source.cjs").load("terrain-parent.js")
-  const { samplePosition } = require("./lib/earth-source.cjs").load(
-    "terrain-sample.js",
-  )
+    terrainRequire("../raster/terrain-parent.js")
+  const { samplePosition } = terrainRequire("./terrain-sample")
   const matrix = new THREE.Matrix4()
   const frame = {
     position: new THREE.Vector3(),
@@ -477,9 +478,7 @@ test("cropped terrain retains the parent's triangulation below the native grid s
 })
 
 test("failed child DEM inherits the ancestor triangle in the child's tangent frame", () => {
-  const { cropParentSurface } = require("./lib/earth-source.cjs").load(
-    "terrain-parent.js",
-  )
+  const { cropParentSurface } = terrainRequire("../raster/terrain-parent.js")
   const matrix = new THREE.Matrix4()
     .makeRotationX(0.3)
     .setPosition(6378137, 100, 30)
@@ -635,10 +634,9 @@ test("a newly visible sibling cannot replace resident fine terrain on a turn", (
 })
 
 test("compact elevation and terrain picking use the same triangles, including edited boundary vertices", () => {
-  const { load } = require("./lib/earth-source.cjs")
-  const { makeAdaptiveTerrain } = load("terrain-adaptive.js")
+  const { makeAdaptiveTerrain } = terrainRequire("../raster/terrain-adaptive.js")
   const { terrainTopology, samplePosition, perimeterIndex } =
-    load("terrain-sample.js")
+    terrainRequire("./terrain-sample")
   const imageWidth = 256,
     n = 128,
     heights = Float32Array.from({ length: imageWidth ** 2 }, (_, i) => {
@@ -765,10 +763,8 @@ test("indexed spatial picking follows visible triangles after a terrain seam mov
 
 test("seam-only normal repair matches full area-weighted normals, including interior neighbors", () => {
   const { surfaceNormals, boundaryFaces, refreshBoundaryNormals } =
-    require("./lib/earth-source.cjs").load("terrain-normals.js")
-  const { perimeterIndices } = require("./lib/earth-source.cjs").load(
-    "terrain-grid.js",
-  )
+    terrainRequire("./terrain-normals")
+  const { perimeterIndices } = terrainRequire("./terrain-grid")
   const n = 32
   const geometry = new THREE.PlaneGeometry(32, 32, n, n)
   const position = geometry.attributes.position
@@ -841,9 +837,7 @@ test("survey detail waits for its native base and retains it while masked childr
 })
 
 test("survey nodata and feather samples resolve to the displayed worldwide terrain", () => {
-  const { blendParentHeights } = require("./lib/earth-source.cjs").load(
-    "terrain-blend.js",
-  )
+  const { blendParentHeights } = require(example + "/terrain-blend")
   const radius = 6378137
   const parent = {
     kind: "parent-terrain-surface",
@@ -874,9 +868,7 @@ test("survey nodata and feather samples resolve to the displayed worldwide terra
 })
 
 test("survey blending increases monotonically with distance and elevation contrast", () => {
-  const { surveyWeight } = require("./lib/earth-source.cjs").load(
-    "terrain-blend.js",
-  )
+  const { surveyWeight } = require(example + "/terrain-blend")
   for (const distance of [0, 1, 6, 12, 24, 48, 80, 144, 192]) {
     let previous = 0
     for (let delta = 0; delta <= 250; delta++) {
@@ -1000,9 +992,7 @@ test("retreat can prepare a missing native parent without replacing the resident
 })
 
 test("intermediate terrain preserves its shared boundary within the surface triangle budget", () => {
-  const { makeAdaptiveTerrain } = require("./lib/earth-source.cjs").load(
-    "terrain-adaptive.js",
-  )
+  const { makeAdaptiveTerrain } = terrainRequire("../raster/terrain-adaptive.js")
   const size = 256
   const heights = Float32Array.from({ length: size * size }, (_, i) => {
     const x = i % size,
@@ -1086,7 +1076,7 @@ test("regional sunlight follows distant relief, Earth curvature and the date lin
 })
 
 test("adaptive lighting follows the source slope on a rotated globe tile", () => {
-  const { makeAdaptiveTerrain } = require("./lib/earth-source.cjs").load("terrain-adaptive.js")
+  const { makeAdaptiveTerrain } = terrainRequire("../raster/terrain-adaptive.js")
   const key = { level: 14, column: 14229, row: 4563 }
   const radius = 6378137, imageSize = 64, segments = 32
   const localFrame = {
@@ -1123,9 +1113,8 @@ test("adaptive lighting follows the source slope on a rotated globe tile", () =>
 })
 
 test("the shared-midpoint error pyramid reproduces MARTINI's full error map for every supported width", () => {
-  const { load, sourceRequire } = require("./lib/earth-source.cjs")
-  const { updateTerrainErrors } = load("terrain-errors.js")
-  const pkg = sourceRequire("@mapbox/martini")
+  const { updateTerrainErrors } = terrainRequire("../raster/terrain-errors.js")
+  const pkg = terrainRequire("@mapbox/martini")
   const Martini = pkg.default ?? pkg
   for (const width of [65, 129, 257]) {
     const engine = new Martini(width)
@@ -1137,4 +1126,350 @@ test("the shared-midpoint error pyramid reproduces MARTINI's full error map for 
       assert.deepEqual(errors, engine.createTile(data).errors)
     }
   }
+})
+
+test("same-key terrain replacement retreats from the displayed ridge to the zoom-out parent", () => {
+  const { load } = require("./lib/earth-source.cjs")
+  const { createTerrainTransitions } = terrainRequire("./terrain-transition")
+  const pick = load("terrain-picking.js").createTerrainPicker(THREE)
+  const map = {
+    canvas: { height: 720 },
+    camera: new THREE.PerspectiveCamera(),
+    update() {},
+  }
+  const transition = createTerrainTransitions(THREE, map, 1000)
+  function patch(z, x, ridge) {
+    const geometry = new THREE.PlaneGeometry(2, 2, 2, 2)
+    const position = geometry.attributes.position
+    position.setZ(4, ridge)
+    geometry.computeVertexNormals()
+    const mesh = new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: {
+          terrainSourceScale: { value: 0 },
+          terrainNormalMix: { value: 0 },
+        },
+      }),
+    )
+    const center = new THREE.Vector3(2 * x, 0, 0)
+    const tile = {
+      tileKey: { level: z, column: x, row: 0 },
+      center,
+      objects: [mesh],
+      invalidateResourceInfo() {},
+      boundingBox: {
+        getRotationMatrix: () => new THREE.Matrix4(),
+        distanceToPoint: () => 100,
+        extents: new THREE.Vector3(1, 1, 1),
+      },
+    }
+    return {
+      z,
+      x,
+      y: 0,
+      geometry,
+      position,
+      mesh,
+      tile,
+      surfaceCount: position.count,
+      matrix: new THREE.Matrix4().setPosition(center),
+      inverseRotation: new THREE.Matrix3(),
+    }
+  }
+  const coarse = patch(10, 0, 8),
+    survey = patch(10, 0, 32)
+  const parent = patch(9, 0, 0),
+    neighbor = patch(10, 1, 0)
+  const ray = new THREE.Ray(
+    new THREE.Vector3(0, 0, 100),
+    new THREE.Vector3(0, 0, -1),
+  )
+  function drawn(t, i) {
+    const offset = t.geometry.attributes.terrainSourceOffset?.getX(i) ?? 0
+    return (
+      t.position.getZ(i) +
+      offset * t.mesh.material.uniforms.terrainSourceScale.value
+    )
+  }
+  function frame(t, same, now) {
+    transition([t, neighbor], same, now)
+    const height = drawn(t, 4)
+    assert.ok(Math.abs(pick(ray, [t]).z - height) < 0.001)
+    for (const i of [2, 5, 8]) assert.equal(drawn(t, i), drawn(neighbor, i - 2))
+    return height
+  }
+  frame(coarse, false, 0)
+  assert.equal(frame(survey, false, 16), 8)
+  let now = 16,
+    height = 8
+  while (height < 20 && now < 1000) height = frame(survey, true, (now += 16))
+  assert.ok(height >= 20 && height < 32)
+  setTerrainRetreat(survey.mesh, { parent: parent.tile, start: now })
+  assert.ok(Math.abs(frame(survey, true, now) - height) < 0.001)
+  const falling = frame(survey, true, (now += 32))
+  assert.ok(falling < height)
+  setTerrainRetreat(survey.mesh)
+  assert.ok(Math.abs(frame(survey, true, now) - falling) < 0.001)
+  height = frame(survey, true, (now += 32))
+  assert.ok(height > falling)
+  setTerrainRetreat(survey.mesh, { parent: parent.tile, start: now })
+  assert.ok(Math.abs(frame(survey, true, now) - height) < 0.001)
+  while (!survey.geometry.userData.terrainTransition?.atParent && now < 2000) {
+    const next = frame(survey, true, (now += 16))
+    assert.ok(
+      next <= height + 0.001 && height - next < 5,
+      "ridge must retreat smoothly",
+    )
+    height = next
+  }
+  assert.equal(survey.geometry.userData.terrainTransition?.atParent, true)
+  setTerrainRetreat(survey.mesh)
+  transition([parent], false, now + 16)
+  const parentHeight = drawn(parent, 4)
+  assert.equal(pick(ray, [parent]).z, parentHeight)
+  assert.equal(survey.geometry.userData.terrainTransition, undefined)
+  assert.ok(
+    Math.abs(height - parentHeight) < 0.001,
+    `retreated to ${height} m; parent is flat`,
+  )
+})
+
+test("live sweep measures a 30 m jump on a second vertex, excluding skipped frames", async () => {
+  const { sweep } = require("./check-earth-terrain-retreat.cjs")
+  const morph = {
+    retiring: false,
+    delta: new Int16Array([-10000, 0]),
+    scale: 0.001,
+    factor: 0.001,
+    min: -30000,
+    max: 0,
+  }
+  const mesh = {
+    geometry: {
+      id: 1,
+      attributes: { position: { count: 2, getZ: () => 0 } },
+      userData: { terrainTransition: morph },
+    },
+  }
+  const map = {
+    frameNumber: 0,
+    earth: { environment: { setClouds() {} } },
+    lookAt(pose) {
+      this.tilt = pose.tilt
+    },
+    update() {},
+    canvas: { width: 3840, height: 2160 },
+    visibleTileSet: {
+      dataSourceTileList: [
+        {
+          dataSource: { name: "terrain" },
+          renderedTiles: new Map([[1, { objects: [mesh] }]]),
+        },
+      ],
+    },
+  }
+  const original = mesh.geometry
+  let tick = 0
+  const result = await require("node:vm").runInNewContext(
+    "(" + sweep.toString() + ")({distance:3500})",
+    {
+      window: { probe: { map } },
+      setTimeout: cb => cb(),
+      requestAnimationFrame(cb) {
+        tick++
+        map.frameNumber += tick === 2 ? 2 : 1
+        if (tick === 3) {
+          mesh.geometry = {
+            id: 2, attributes: { position: { count: 3, getZ: () => 0 } },
+            userData: { terrainTransition: morph, terrainEdgePatch: {baseGeometry: 1, baseCount: 2, vertices: ["edge"]} }
+          }
+          morph.delta = new Int16Array(3)
+        } else if (tick === 4) mesh.geometry = original
+        morph.retiring = tick <= 3
+        morph.delta[0] = tick === 1 ? -5000 : tick === 3 ? -10100 : -10000
+        morph.delta[1] = tick === 3 ? -30000 : 0
+        cb()
+      },
+    },
+  )
+  assert.equal(result.largestStepMeters, 30)
+  assert.ok(result.largestStepFraction > 0.99)
+  assert.equal(result.steps, 2)
+  assert.equal(result.reversed, 1)
+})
+
+test("Garibaldi z13 ridge retains its shared profile through the z12 to z10 handoff", () => {
+  const { samplePosition, terrainTopology } =
+    terrainRequire("./terrain-sample")
+  // Five consecutive z12 edge samples in the surviving z13 tile's tangent frame.
+  // The z10 crop has only the two endpoints across this interval.
+  const old = [1129.65149, 1139.51294, 1155.52283, 1182.78113, 1186.08801]
+  const incoming = [1122.65149, 1126.70129, 1130.7511, 1134.8009, 1138.85071]
+  const profile = (row, samples) => {
+    const u = Math.max(0, Math.min(4, (row - 16) / 2)),
+      i = Math.floor(u)
+    return samples[i] + (u - i) * (samples[Math.min(4, i + 1)] - samples[i])
+  }
+  function patch(level, column, row, samples) {
+    const g = new THREE.PlaneGeometry(1, 1, 64, 64),
+      p = g.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const x = (column + (i % 65) / 64) * 2 ** (13 - level) - 1296
+      const y = (row + Math.floor(i / 65) / 64) * 2 ** (13 - level) - 2777
+      p.setXYZ(i, x * 1000, -y * 1000, profile(y * 64, samples))
+    }
+    g.computeVertexNormals()
+    const mesh = new THREE.Mesh(g)
+    mesh.userData.terrainSurface = true
+    return {
+      tileKey: { level, column, row },
+      center: new THREE.Vector3(),
+      objects: [mesh],
+    }
+  }
+  const fine = patch(13, 1296, 2777, old),
+    medium = patch(12, 647, 1388, old),
+    coarse = patch(10, 161, 347, incoming)
+  const coarseGeometry = coarse.objects[0].geometry
+  const picker = require("./lib/earth-source.cjs")
+    .load("terrain-picking.js")
+    .createTerrainPicker(THREE)
+  const ray = new THREE.Ray(
+    new THREE.Vector3(0, (-1000 * 22) / 64, 2000),
+    new THREE.Vector3(0, 0, -1),
+  )
+  function picked(tile) {
+    const mesh = tile.objects[0]
+    return picker(ray, [
+      {
+        tile,
+        mesh,
+        position: mesh.geometry.attributes.position,
+        matrix: new THREE.Matrix4(),
+      },
+    ])?.z
+  }
+  const ds = {},
+    reconcile = createTerrainGeomorph(THREE, { projection: { type: 1 }, update() {} }, ds, 80000)
+  const draw = neighbour =>
+    reconcile([
+      {
+        dataSource: ds,
+        renderedTiles: new Map([
+          [0, fine],
+          [1, neighbour],
+        ]),
+      },
+    ])
+  function height(tile, v) {
+    const g = tile.objects[0].geometry,
+      k = tile.tileKey
+    const x = 1296 * 2 ** (k.level - 13) - k.column
+    const y = (2777 + v) * 2 ** (k.level - 13) - k.row
+    return samplePosition(
+      {
+        width: 65,
+        positions: g.attributes.position.array,
+        topology: terrainTopology(g),
+      },
+      x,
+      y,
+      {},
+    ).z
+  }
+  function check(neighbour) {
+    for (let r = 16; r <= 24; r += 0.5) {
+      const gap = Math.abs(height(fine, r / 64) - height(neighbour, r / 64))
+      assert.ok(gap < 0.001, `edge gap at row ${r}: ${gap} m`)
+    }
+    return height(fine, 22 / 64)
+  }
+  draw(medium)
+  let last = check(medium)
+  assert.ok(Math.abs(last - old[3]) < 0.001)
+  for (const neighbour of [coarse, medium, coarse]) {
+    for (let frame = 0; frame < (neighbour === medium ? 7 : 60); frame++) {
+      draw(neighbour)
+      const next = check(neighbour)
+      if (frame === 1 || frame === 59) {
+        assert.ok(Math.abs(picked(fine) - next) < 0.001)
+        assert.ok(Math.abs(picked(neighbour) - next) < 0.001)
+      }
+      assert.ok(
+        Math.abs(next - last) < 1.2,
+        `single-frame ridge movement ${next - last} m`,
+      )
+      last = next
+    }
+  }
+  assert.ok(Math.abs(last - incoming[3]) < 0.001)
+  const native = sampleNativeTerrain(fine.objects[0].geometry, 0, 22 / 64, new THREE.Vector3())
+  assert.ok(Math.abs(native.z - old[3]) < 0.001)
+  const nativePicker = require("./lib/earth-source.cjs")
+    .load("terrain-picking.js").createTerrainPicker(THREE, true)
+  const nativeHit = nativePicker(ray, [{
+    tile: fine, mesh: fine.objects[0], matrix: new THREE.Matrix4(),
+  }])
+  assert.ok(Math.abs(nativeHit.z - old[3]) < 0.001)
+  assert.equal(coarse.objects[0].geometry, coarseGeometry)
+})
+
+test("the public geomorph hook skips planar maps", () => {
+  const source = {}
+  const root = tile(0, 0, 0, 5)
+  const geometry = root.objects[0].geometry
+  const before = geometry.attributes.position.array.slice()
+  const reconcile = createTerrainGeomorph(
+    THREE, { projection: { type: 0 }, update() {} }, source, 80000,
+  )
+  reconcile([{ dataSource: source, renderedTiles: new Map([[0, root]]) }])
+  assert.deepEqual(geometry.attributes.position.array, before)
+})
+
+test("the public hook only edits indexed terrain and restores packed and regular meshes", () => {
+  const { prepareTerrainGrid, perimeterIndices } = terrainRequire("./terrain-grid")
+  const source = {}
+  const a = tile(5, 0, 0, 5), b = tile(5, 1, 0, 5)
+  const [ag, bg] = [a, b].map(t => t.objects[0].geometry)
+  prepareTerrainGrid(THREE, bg, 5, perimeterIndices(5))
+  bg.userData.attributeMetadata.position.terrainSurfaceNormals = 1
+  delete b.objects[0].userData.terrainSurface
+  const overlay = new THREE.PlaneGeometry(1, 1, 2, 2)
+  const overlayWithoutIndex = new THREE.PlaneGeometry(1, 1, 2, 3).toNonIndexed()
+  for (const g of [overlay, overlayWithoutIndex]) a.objects.unshift(new THREE.Mesh(g))
+  a.objects[0].userData.terrainSurface = true
+  const snapshots = [ag, bg, overlay, overlayWithoutIndex].map(g => ({
+    position: g.attributes.position.array.slice(),
+    normal: g.attributes.normal.array.slice(),
+    index: g.index?.array.slice(),
+  }))
+  const reconcile = createTerrainGeomorph(
+    THREE, { projection: { type: 1 }, update() {} }, source, 80000,
+  )
+  const cover = (...tiles) =>
+    [{ dataSource: source, renderedTiles: new Map(tiles.map((t, i) => [i, t])) }]
+  reconcile(cover(a, b))
+  assert.notDeepEqual(bg.attributes.position.array, snapshots[1].position)
+  assert.deepEqual(overlay.attributes.position.array, snapshots[2].position)
+  assert.deepEqual(overlayWithoutIndex.attributes.position.array, snapshots[3].position)
+  reconcile(cover(b))
+  assert.deepEqual(ag.attributes.position.array, snapshots[0].position)
+  reconcile(cover(a, b))
+  reconcile([])
+  for (const [i, g] of [ag, bg, overlay, overlayWithoutIndex].entries()) {
+    assert.deepEqual(g.attributes.position.array, snapshots[i].position)
+    assert.deepEqual(g.attributes.normal.array, snapshots[i].normal)
+    assert.deepEqual(g.index?.array, snapshots[i].index)
+  }
+})
+
+test("the documented package path loads in native ESM", () => {
+  const { execFileSync } = require("node:child_process")
+  const { root } = require("./lib/earth-source.cjs")
+  execFileSync(process.execPath, [
+    "--input-type=module", "-e",
+    'import { createTerrainGeomorph, setTerrainRetreat } from "@xyzmaps/harp-terrain-datasource/geomorph/index.js";' +
+      'if (typeof createTerrainGeomorph !== "function" || typeof setTerrainRetreat !== "function") process.exit(1)',
+  ], { cwd: root })
 })

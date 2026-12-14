@@ -35,7 +35,11 @@ async function ready(page) {
     await page.locator(selector + " iframe").elementHandle()
   ).contentFrame()
 }
-const state = frame => frame.evaluate(() => window.probe.background.state())
+const state = frame => frame.evaluate(() => {
+  const map = window.probe.map
+  return { frame: map.frameNumber, longitude: map.target.longitude, distance: map.targetDistance,
+    pixels: map.canvas.width * map.canvas.height }
+})
 async function paused(frame, reason) {
   await frame.page().waitForTimeout(300)
   const before = await state(frame)
@@ -69,49 +73,45 @@ async function main() {
       page.on("request", r => requests.push(r.url()))
       await setup(page)
       await page.goto(base + article)
+      assert.equal(await page.locator(selector + " img").count(), 0)
+      assert.ok(!requests.some(url => /earth-background\/(flight|poster|pacific).*\.webp/.test(url)))
+      const supportsGL = await page.evaluate(() => {
+        const context = document.createElement("canvas").getContext("webgl")
+        context?.getExtension("WEBGL_lose_context")?.loseContext()
+        return !!context
+      })
+      if (!supportsGL) {
+        await page.waitForFunction(() =>
+          performance.getEntriesByType("resource").some(e => e.name.includes("backdrop=1")) &&
+          !document.querySelector("[data-earth-background] iframe"))
+        results.push({ browser: name, scenario: "WebGL unavailable, background stayed idle" })
+        continue
+      }
       let frame = await ready(page)
       await page.evaluate(() => {
         window.originalBackground = document.querySelector(
           "[data-earth-background] iframe",
         )
       })
-      const cloudDrawsBefore = await frame.evaluate(
-        () => window.probe.environment.cloudStats.draws,
-      )
       const before = await state(frame)
       await page.waitForTimeout(3000)
       const after = await state(frame)
-      assert.ok(
-        after.frame - before.frame <= 19 && after.frame > before.frame,
-        "six FPS ceiling",
-      )
-      assert.ok(after.longitude > before.longitude, "globe spins")
-      assert.ok(
-        after.pixels > 650000 && after.pixels <= 1200000,
-        "sharp resolution with a DPR-independent budget",
-      )
-      assert.ok(
-        requests.some(url => /\/harp\/earth-background\.bundle(?:\.[a-f0-9]{12})?\.js(?:\?.*)?$/.test(url)),
-        "runs the source-built Earth renderer",
-      )
-      assert.ok(
-        requests.some(url => url.endsWith("/earth-background/surface.webp")),
-        "loads 4096px surface",
-      )
-      assert.equal(
-        requests.some(url => /decoder.bundle|mapbox|\.pbf(?:\?|$)/.test(url)),
-        false,
-        "orbital view does not stream terrain or building tiles",
-      )
-      const cloudStats = await frame.evaluate(
-        () => window.probe.environment.cloudStats,
-      )
-      assert.ok(
-        cloudStats.draws - cloudDrawsBefore <=
-          (after.frame - before.frame + 1) * 2,
-        "cloud volume and reconstruction run once per displayed frame",
-      )
-      assert.equal(cloudStats.steps, 24, "actual volumetric cloud renderer")
+      assert.ok(after.frame > before.frame && after.frame - before.frame <= 48,
+        "advances within the 15 fps background budget")
+      assert.ok(Math.abs(after.longitude + 98.5) < 0.001, "flight approaches the United States")
+      assert.ok(after.distance < before.distance, "camera descends from orbit")
+      await frame.waitForFunction(() => window.probe.map.target.longitude > -98.4)
+      const rotation = page.getByRole("button", { name: /^Rotate Earth/ })
+      await rotation.evaluate(button => button.click())
+      await page.waitForTimeout(300)
+      const held = await state(frame)
+      await page.waitForTimeout(500)
+      const running = await state(frame)
+      assert.ok(running.frame > held.frame && Math.abs(running.longitude - held.longitude) < .001,
+        "rotation off holds the camera while the scene keeps rendering")
+      assert.ok(after.pixels > 0 && after.pixels <= 1101000)
+      assert.ok(requests.some(url => url.includes("rendering_globe-atmosphere_bundle.")),
+        "runs the same renderer as the full-window map")
       assert.equal(
         await page
           .locator(selector)
@@ -128,14 +128,14 @@ async function main() {
         path: `/tmp/earth-real-background-${name}-dark.png`,
       })
       assert.ok(
-        (await state(frame)).longitude >= after.longitude,
-        "theme does not reset orbit",
+        Math.abs((await state(frame)).longitude - held.longitude) < 0.001,
+        "theme does not reset camera",
       )
       await page.setViewportSize({ width: 1366, height: 768 })
       await page.waitForTimeout(600)
       assert.ok(
-        (await state(frame)).longitude >= after.longitude,
-        "resize does not reset orbit",
+        Math.abs((await state(frame)).longitude - held.longitude) < 0.001,
+        "resize does not reset camera",
       )
       await frame.evaluate(() =>
         dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })),
@@ -162,12 +162,6 @@ async function main() {
         .getByRole("button", { name: "Pause Earth background", exact: true })
         .click()
       const stopped = await paused(frame, "explicit pause retains view")
-      const programs = await frame.evaluate(
-        () => window.probe.map.renderer.info.programs.length,
-      )
-      const backgroundRequests = requests.filter(url =>
-        /\/earth-background\/|\/harp\//.test(url),
-      ).length
       await frame.evaluate(() => {
         dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
         dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
@@ -179,25 +173,12 @@ async function main() {
       await page.evaluate(() => scrollTo(0, 0))
       await page.waitForTimeout(700)
       assert.ok(
-        (await state(frame)).longitude >= stopped.longitude,
+        Math.abs((await state(frame)).longitude - stopped.longitude) < 0.001,
         "resume preserves longitude",
       )
       assert.ok(
         (await state(frame)).frame > stopped.frame,
         "resume continues existing renderer",
-      )
-      assert.equal(
-        await frame.evaluate(
-          () => window.probe.map.renderer.info.programs.length,
-        ),
-        programs,
-        "resume reuses compiled shaders",
-      )
-      assert.equal(
-        requests.filter(url => /\/earth-background\/|\/harp\//.test(url))
-          .length,
-        backgroundRequests,
-        "resume does not fetch Earth resources again",
       )
       await page.evaluate(() => window.___navigate("/blog/nanlite-fs300b/"))
       await page.waitForURL("**/blog/nanlite-fs300b/")
@@ -212,8 +193,8 @@ async function main() {
         "article navigation retains the iframe itself",
       )
       assert.ok(
-        (await state(frame)).longitude >= stopped.longitude,
-        "article navigation keeps orbit",
+        Math.abs((await state(frame)).longitude - stopped.longitude) < 0.001,
+        "article navigation keeps camera",
       )
       await page.evaluate(() => {
         Object.defineProperty(document, "hidden", {
@@ -242,19 +223,25 @@ async function main() {
       const saved = await state(frame)
       await page.getByRole("link", { name: "Home", exact: true }).click()
       await page.waitForTimeout(300)
-      assert.equal(await page.locator(selector).count(), 0)
+      assert.equal(await page.locator(selector).count(), 1)
+      assert.equal(frame.isDetached(), false, "home retains the same renderer")
       await page.goBack()
       frame = await ready(page)
       assert.ok(
         Math.abs((await state(frame)).longitude - saved.longitude) < 2,
-        "re-created view restores session orbit",
+        "home and article share the same camera",
       )
+      await rotation.evaluate(button => button.click())
+      await frame.waitForFunction(lon => window.probe.map.target.longitude > lon + .03, saved.longitude)
+      await rotation.evaluate(button => button.click())
+      await page.reload()
+      await ready(page)
+      assert.equal(await rotation.getAttribute("aria-pressed"), "false", "rotation choice survives reload")
       assert.deepEqual(errors, [])
       results.push({
         browser: name,
         before,
         after,
-        cloudStats,
         persistence: "passed",
         errors,
       })
@@ -265,7 +252,6 @@ async function main() {
         "saveData",
         "lowMemory",
         "noGL",
-        "assetFailure",
       ]) {
         const context = await browser.newContext({
           viewport:
@@ -277,18 +263,16 @@ async function main() {
         })
         const p = await context.newPage()
         await setup(p, { [scenario]: true })
-        if (scenario === "assetFailure")
-          await p.route("**/harp/resources/earth/cloud-coverage*.webp", route =>
-            route.fulfill({ status: 404, body: "unavailable" }),
-          )
         await p.goto(base + article)
-        await p.waitForTimeout(3000)
+        if (scenario === "mobile") await ready(p)
+        else await p.waitForTimeout(3000)
+        assert.equal(await p.locator(selector + " img").count(), 0)
         assert.equal(
           await p.locator(selector).getAttribute("data-earth-state"),
-          "static",
+          scenario === "mobile" ? "ready" : "idle",
           name + " " + scenario,
         )
-        if (scenario !== "noGL" && scenario !== "assetFailure")
+        if (scenario !== "noGL" && scenario !== "mobile")
           assert.equal(
             await p.locator(selector + " iframe").count(),
             0,

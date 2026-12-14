@@ -12,7 +12,7 @@ import DateTime from "~/src/styles/dateTime"
 import Markdown from "~/src/styles/markdown"
 import { rhythm } from "~/src/styles/typography"
 
-const EarthMapPage = React.lazy(() => import("~/src/components/earthMapPage"))
+import EarthMapPage from "~/src/components/earthMapPage"
 const MapsBlockLazy = React.lazy(() => import("~/src/components/mapsBlock"))
 const GaussianSplatBlockLazy = React.lazy(
   () => import("~/src/components/gaussianSplatBlock"),
@@ -49,9 +49,7 @@ const BlogPost: FC<PageProps<Queries.Query>> = ({ data, location }) => {
     return (
       <Layout fullWindow>
         <main aria-label={title ?? "Interactive Earth"}>
-          <Suspense fallback={null}>
-            <EarthMapPage search={location.search} />
-          </Suspense>
+          <EarthMapPage search={location.search} />
         </main>
       </Layout>
     )

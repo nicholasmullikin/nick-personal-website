@@ -1,4 +1,3 @@
-const ReactDOM = require("react-dom")
 const meta = require("./gatsby-meta-config")
 
 const siteMetadata = {
@@ -105,7 +104,7 @@ const searchPlugins = [
   {
     resolve: "gatsby-plugin-sitemap",
     options: {
-      excludes: ["/thumbgen/", "/thumbgen"],
+      excludes: ["/thumbgen/", "/thumbgen", "/splat-crop", "/splat-crop/"],
       query: `
         {
           site {
@@ -259,18 +258,14 @@ const pwaPlugins = [
   "gatsby-plugin-offline",
 ]
 
-exports.replaceHydrateFunction = () => {
-  return (element, container) => {
-    const root = ReactDOM.createRoot(container)
-    root.render(element)
-  }
-}
-
 module.exports = {
   // Serve the complete Earth asset tree from its authoritative static
   // directory in development. Gatsby's watcher can miss nested files after
   // the verified importer atomically replaces that directory.
   developMiddleware(app) {
+    app.get("/__local/scene-full.splat", (_req, res) =>
+      res.sendFile("scene-full.splat", { root: __dirname + "/local-data" }),
+    )
     app.use(
       "/harp",
       require("./scripts/earth-develop-middleware.cjs").createEarthDevelopMiddleware(__dirname + "/static/harp"),
