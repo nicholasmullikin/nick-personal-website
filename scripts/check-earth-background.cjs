@@ -35,11 +35,16 @@ async function ready(page) {
     await page.locator(selector + " iframe").elementHandle()
   ).contentFrame()
 }
-const state = frame => frame.evaluate(() => {
-  const map = window.probe.map
-  return { frame: map.frameNumber, longitude: map.target.longitude, distance: map.targetDistance,
-    pixels: map.canvas.width * map.canvas.height }
-})
+const state = frame =>
+  frame.evaluate(() => {
+    const map = window.probe.map
+    return {
+      frame: map.frameNumber,
+      longitude: map.target.longitude,
+      distance: map.targetDistance,
+      pixels: map.canvas.width * map.canvas.height,
+    }
+  })
 async function paused(frame, reason) {
   await frame.page().waitForTimeout(300)
   const before = await state(frame)
@@ -74,17 +79,26 @@ async function main() {
       await setup(page)
       await page.goto(base + article)
       assert.equal(await page.locator(selector + " img").count(), 0)
-      assert.ok(!requests.some(url => /earth-background\/(flight|poster|pacific).*\.webp/.test(url)))
+      assert.ok(
+        !requests.some(url =>
+          /earth-background\/(flight|poster|pacific).*\.webp/.test(url),
+        ),
+      )
       const supportsGL = await page.evaluate(() => {
         const context = document.createElement("canvas").getContext("webgl")
         context?.getExtension("WEBGL_lose_context")?.loseContext()
         return !!context
       })
       if (!supportsGL) {
-        await page.waitForFunction(() =>
-          performance.getEntriesByType("resource").some(e => e.name.includes("backdrop=1")) &&
-          !document.querySelector("[data-earth-background] iframe"))
-        results.push({ browser: name, scenario: "WebGL unavailable, background stayed idle" })
+        await page.getByRole("button", { name: "Explore Earth" }).click()
+        await page
+          .getByText("3D Earth is unavailable in this browser.")
+          .waitFor()
+        assert.ok(!requests.some(url => url.includes("backdrop=1")))
+        results.push({
+          browser: name,
+          scenario: "WebGL unavailable, background stayed idle",
+        })
         continue
       }
       let frame = await ready(page)
@@ -96,22 +110,36 @@ async function main() {
       const before = await state(frame)
       await page.waitForTimeout(3000)
       const after = await state(frame)
-      assert.ok(after.frame > before.frame && after.frame - before.frame <= 48,
-        "advances within the 15 fps background budget")
-      assert.ok(Math.abs(after.longitude + 98.5) < 0.001, "flight approaches the United States")
+      assert.ok(
+        after.frame > before.frame && after.frame - before.frame <= 48,
+        "advances within the 15 fps background budget",
+      )
+      assert.ok(
+        Math.abs(after.longitude + 98.5) < 0.001,
+        "flight approaches the United States",
+      )
       assert.ok(after.distance < before.distance, "camera descends from orbit")
-      await frame.waitForFunction(() => window.probe.map.target.longitude > -98.4)
+      await frame.waitForFunction(
+        () => window.probe.map.target.longitude > -98.4,
+      )
       const rotation = page.getByRole("button", { name: /^Rotate Earth/ })
       await rotation.evaluate(button => button.click())
       await page.waitForTimeout(300)
       const held = await state(frame)
       await page.waitForTimeout(500)
       const running = await state(frame)
-      assert.ok(running.frame > held.frame && Math.abs(running.longitude - held.longitude) < .001,
-        "rotation off holds the camera while the scene keeps rendering")
+      assert.ok(
+        running.frame > held.frame &&
+          Math.abs(running.longitude - held.longitude) < 0.001,
+        "rotation off holds the camera while the scene keeps rendering",
+      )
       assert.ok(after.pixels > 0 && after.pixels <= 1101000)
-      assert.ok(requests.some(url => url.includes("rendering_globe-atmosphere_bundle.")),
-        "runs the same renderer as the full-window map")
+      assert.ok(
+        requests.some(url =>
+          url.includes("rendering_globe-atmosphere_bundle."),
+        ),
+        "runs the same renderer as the full-window map",
+      )
       assert.equal(
         await page
           .locator(selector)
@@ -232,11 +260,18 @@ async function main() {
         "home and article share the same camera",
       )
       await rotation.evaluate(button => button.click())
-      await frame.waitForFunction(lon => window.probe.map.target.longitude > lon + .03, saved.longitude)
+      await frame.waitForFunction(
+        lon => window.probe.map.target.longitude > lon + 0.03,
+        saved.longitude,
+      )
       await rotation.evaluate(button => button.click())
       await page.reload()
       await ready(page)
-      assert.equal(await rotation.getAttribute("aria-pressed"), "false", "rotation choice survives reload")
+      assert.equal(
+        await rotation.getAttribute("aria-pressed"),
+        "false",
+        "rotation choice survives reload",
+      )
       assert.deepEqual(errors, [])
       results.push({
         browser: name,
@@ -272,7 +307,20 @@ async function main() {
           scenario === "mobile" ? "ready" : "idle",
           name + " " + scenario,
         )
-        if (scenario !== "noGL" && scenario !== "mobile")
+        if (scenario === "noGL") {
+          await p.getByRole("button", { name: "Explore Earth" }).click()
+          await p
+            .getByText("3D Earth is unavailable in this browser.")
+            .waitFor()
+          assert.ok(
+            !(await p.evaluate(() =>
+              performance
+                .getEntriesByType("resource")
+                .some(e => e.name.includes("backdrop=1")),
+            )),
+          )
+        }
+        if (scenario !== "mobile")
           assert.equal(
             await p.locator(selector + " iframe").count(),
             0,

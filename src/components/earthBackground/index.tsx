@@ -10,6 +10,7 @@ import styled from "styled-components"
 
 import surface from "../../../static/harp/resources/earth/opening-surface.json"
 import { earthDemoUrl } from "../map5"
+import { graphicsSupport } from "../mapGraphics"
 
 const openingScene = earthDemoUrl("", true) + "&backdrop=1"
 
@@ -133,15 +134,14 @@ export function EarthBackgroundRoot({
       return
     }
     if (((!enabled || mediaVisible) && !exploring) || mounted || failed) return
-    if (exploring) {
-      setMounted(true)
-      return
+    const start = () => {
+      if (!exploring && document.hidden) return
+      if (graphicsSupport() === "unavailable") setFailed(true)
+      else setMounted(true)
     }
+    if (exploring) return start()
     let timer = 0,
       idle = 0
-    const start = () => {
-      if (!document.hidden) setMounted(true)
-    }
     const defer = () => {
       if (document.hidden) return
       clearTimeout(timer)

@@ -6,7 +6,7 @@ export type MapGraphicsVersion = "webgl2" | "webgl"
 type GraphicsSupport = MapGraphicsVersion | "unavailable"
 let cachedSupport: GraphicsSupport | undefined
 
-function graphicsSupport(): GraphicsSupport {
+export function graphicsSupport(): GraphicsSupport {
   if (cachedSupport) return cachedSupport
   for (const version of ["webgl2", "webgl"] as const) {
     // Try each version on a fresh canvas. Use the browser's preferred GPU,
@@ -57,7 +57,11 @@ export function MapGraphics({
   const [support, setSupport] = useState<GraphicsSupport | null>(null)
   useEffect(() => setSupport(graphicsSupport()), [])
   if (support === null)
-    return openingSurface ?? <div style={{ height: fallback.height ?? 400 }}>Loading map…</div>
+    return (
+      openingSurface ?? (
+        <div style={{ height: fallback.height ?? 400 }}>Loading map…</div>
+      )
+    )
   if (support === "unavailable" || (requiresWebGL2 && support !== "webgl2"))
     return <RasterMapFallback {...fallback} />
   return <>{typeof children === "function" ? children(support) : children}</>
