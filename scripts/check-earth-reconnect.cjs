@@ -33,6 +33,8 @@ async function main() {
       process.env.EARTH_PREVIEW_URL || "http://127.0.0.1:8014",
     )
     url.searchParams.set("mapbox_token", await mapboxToken())
+    // Skip the opening flight so it cannot overwrite the offline camera move.
+    url.searchParams.set("view", "38.5,-98.5,0,4700000,0,0")
     await page.goto(url.href, { waitUntil: "domcontentloaded" })
     await page.waitForFunction(() => window.probe?.map.earth)
     await page.waitForTimeout(2200)

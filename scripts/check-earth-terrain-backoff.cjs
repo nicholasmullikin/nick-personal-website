@@ -63,6 +63,12 @@ async function exercise(browser, token, status) {
       await page.waitForTimeout(2300)
       assert.equal(attempts.length, rejected)
     } else {
+      // Fallback terrain can already satisfy the height check during the outage.
+      await page.waitForResponse(
+        response =>
+          response.url().includes("/mapbox.terrain-rgb/") && response.ok(),
+        { timeout: 20000 },
+      )
       await page.waitForFunction(
         () => {
           const m = window.probe.map
