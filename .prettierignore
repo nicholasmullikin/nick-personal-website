@@ -1,3 +1,6 @@
 .cache
 .yarn
 public
+
+# Generated bundles must keep their manifest hashes.
+static/harp/
