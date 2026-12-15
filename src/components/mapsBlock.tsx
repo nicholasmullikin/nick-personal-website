@@ -64,12 +64,10 @@ function DemoViewport({
 }
 
 const MapsBlock = () => {
-  if (typeof window === "undefined") return null
-
   return (
     <Stack>
       <Slot>
-        <h3>1. OpenLayers texture on a Three.js sphere</h3>
+        <h2>1. OpenLayers texture on a Three.js sphere</h2>
         <Description>
           An OpenLayers 2D raster map is rendered into an off-screen{" "}
           <code>&lt;canvas&gt;</code>, then used as a live texture on a Three.js
@@ -84,7 +82,7 @@ const MapsBlock = () => {
         </DemoViewport>
       </Slot>
       <Slot>
-        <h3>2. Three.js earth with displacement</h3>
+        <h2>2. Three.js earth with displacement</h2>
         <Description>
           A Three.js earth using <code>@react-three/fiber</code>. A bathymetry
           map drives <code>displacementScale</code> and a color map textures the
@@ -99,7 +97,7 @@ const MapsBlock = () => {
         </DemoViewport>
       </Slot>
       <Slot>
-        <h3>3. MapLibre GL — 3D vector tiles</h3>
+        <h2>3. MapLibre GL — 3D vector tiles</h2>
         <Description>
           A pitched{" "}
           <a href="https://maplibre.org/" target="_blank" rel="noreferrer">
@@ -117,7 +115,7 @@ const MapsBlock = () => {
         </DemoViewport>
       </Slot>
       <Slot>
-        <h3>4. Interactive Earth with harp.gl</h3>
+        <h2>4. Interactive Earth with harp.gl</h2>
         <Description>
           Explore satellite imagery over real-scale terrain, from orbit to
           mountain valleys and cities. OpenStreetMap buildings appear as you
@@ -147,7 +145,7 @@ const Stack = styled.section`
 `
 
 const Slot = styled.div`
-  h3 {
+  h2 {
     margin-bottom: var(--sizing-xs);
     font-size: 1.25rem;
     font-weight: var(--font-weight-semi-bold);

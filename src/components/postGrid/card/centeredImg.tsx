@@ -1,7 +1,7 @@
-import React, { useMemo } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 
 import { graphql, useStaticQuery } from "gatsby"
-import { GatsbyImage, type IGatsbyImageData } from "gatsby-plugin-image"
+import { GatsbyImage, getSrc, type IGatsbyImageData } from "gatsby-plugin-image"
 import styled from "styled-components"
 
 import type Post from "~/src/types/Post"
@@ -43,15 +43,54 @@ const CenteredImg: React.FC<CenteredImgProperties> = ({
     return imageSharp?.node.gatsbyImageData as IGatsbyImageData
   }, [src, data.allImageSharp.edges])
 
+  // Native lazy loading can fetch several screens of thumbnails on a cold visit.
+  const root = useRef<HTMLDivElement>(null)
+  const [nearby, setNearby] = useState(false)
+  useEffect(() => {
+    if (loading === "eager" || nearby || !root.current) return
+    if (!("IntersectionObserver" in window)) {
+      setNearby(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setNearby(true)
+      },
+      { rootMargin: "160px" },
+    )
+    observer.observe(root.current)
+    return () => observer.disconnect()
+  }, [loading, nearby])
+
   return (
-    <ThumbnailWrapper>
-      <InnerWrapper>
-        <GatsbyImage
-          image={image}
-          loading={loading}
-          alt={alt ?? DEFAULT_ALT}
-          sizes="(min-width: 768px) 480px, 100vw"
-        />
+    <ThumbnailWrapper ref={root}>
+      <InnerWrapper
+        style={
+          loading === "lazy" && !nearby && image?.placeholder?.fallback
+            ? {
+                backgroundImage: `url(${image.placeholder.fallback})`,
+                backgroundSize: "cover",
+              }
+            : undefined
+        }
+      >
+        {loading === "eager" || nearby ? (
+          <GatsbyImage
+            image={image}
+            loading="eager"
+            alt={alt ?? DEFAULT_ALT}
+            sizes="(min-width: 768px) 480px, 100vw"
+          />
+        ) : (
+          <noscript>
+            <img
+              loading="lazy"
+              style={{ width: "100%" }}
+              src={getSrc(image)}
+              alt={alt ?? DEFAULT_ALT}
+            />
+          </noscript>
+        )}
       </InnerWrapper>
     </ThumbnailWrapper>
   )
@@ -76,6 +115,7 @@ export const ThumbnailWrapper = styled.div`
 
 const InnerWrapper = styled.div`
   overflow: hidden;
+  aspect-ratio: 1.77;
 `
 
 export default React.memo(CenteredImg)

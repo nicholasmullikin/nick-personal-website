@@ -254,12 +254,18 @@ async function main() {
       assert.equal(await page.locator(selector).count(), 1)
       assert.equal(frame.isDetached(), false, "home retains the same renderer")
       await page.goBack()
+      await page.locator("main > article").waitFor()
       frame = await ready(page)
       assert.ok(
         Math.abs((await state(frame)).longitude - saved.longitude) < 2,
         "home and article share the same camera",
       )
+      // Keep the comments iframe out of view while measuring resumed rotation.
+      await page.evaluate(() => scrollTo(0, 0))
       await rotation.evaluate(button => button.click())
+      await page.waitForSelector(
+        'button[aria-pressed="true"]:text("Rotate Earth")',
+      )
       await frame.waitForFunction(
         lon => window.probe.map.target.longitude > lon + 0.03,
         saved.longitude,

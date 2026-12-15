@@ -55,6 +55,7 @@ const workflows = {
   ],
   smoke: [
     [process.execPath, ["scripts/check-site-smoke.cjs"]],
+    [process.execPath, ["scripts/check-earth-startup.cjs"]],
     [
       process.execPath,
       ["scripts/check-earth-terrain-retreat.cjs"],

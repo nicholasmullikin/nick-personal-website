@@ -1,19 +1,34 @@
 import React from "react"
 
 import surface from "../../static/harp/resources/earth/opening-surface.json"
-import { Map5 } from "./map5"
+import { EarthOpening, Map5 } from "./map5"
 import { MapGraphics } from "./mapGraphics"
 
 export default function EarthMapPage({ search }: { search: string }) {
-  return (
-    <MapGraphics
-      height="100%"
-      openingSurface={
-        <div role="status" aria-label="Loading Earth"
-          style={{ height: "100%", background: surface.background }} />
-      }
+  const [loaded, setLoaded] = React.useState(false)
+  const opening = !loaded && (
+    <div
+      role="status"
+      aria-label="Loading Earth"
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: 1,
+        background: surface.background,
+        display: "grid",
+        placeItems: "center",
+        pointerEvents: "none",
+      }}
     >
-      <Map5 fullWindow search={search} />
-    </MapGraphics>
+      <EarthOpening />
+    </div>
+  )
+  return (
+    <div style={{ height: "100%", position: "relative" }}>
+      <MapGraphics height="100%" openingSurface={opening}>
+        {opening}
+        <Map5 fullWindow search={search} onLoad={() => setLoaded(true)} />
+      </MapGraphics>
+    </div>
   )
 }

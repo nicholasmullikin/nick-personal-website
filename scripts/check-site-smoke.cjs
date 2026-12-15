@@ -16,7 +16,7 @@ async function checkEarthRetry(context) {
       body:
         attempts === 1
           ? "Unavailable"
-          : '<script>parent.postMessage({type:"earth-background-ready"},location.origin)</script>',
+          : '<script>parent.postMessage({type:"earth-background-ready"},location.origin);parent.postMessage({type:"earth-navigation-ready"},location.origin)</script>',
     }),
   )
   await page.goto(base.href)
@@ -145,6 +145,11 @@ async function main() {
       new URL("/page-data/index/page-data.json", base).href,
     )
     await checkCards(await home.json())
+    const thumbnail = page
+      .locator('main a[href^="/blog/"]')
+      .last()
+      .locator("img[alt]:not([aria-hidden])")
+    assert.ok(await thumbnail.count(), "offscreen cards retain a no-JS image")
     const category = await page
       .locator('a[href^="/category/"]')
       .first()
@@ -159,6 +164,15 @@ async function main() {
       const response = await context.request.head(new URL(pathname, base).href)
       assert.equal(response.status(), 404, pathname + " must stay local")
     }
+
+    await page.goto(new URL("/blog/maps/", base).href)
+    const slots = page.locator("[data-map-viewport]")
+    assert.equal(await slots.count(), 4)
+    assert.ok(
+      await slots.evaluateAll(nodes =>
+        nodes.every(node => node.offsetHeight >= 400),
+      ),
+    )
 
     const interactiveContext = await browser.newContext({
       serviceWorkers: "block",

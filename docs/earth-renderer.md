@@ -117,7 +117,19 @@ The map's low-resolution fallback image is supplied by the site's existing `/img
 
 ## Blog background
 
-Gatsby's `EarthBackgroundRoot` owns a persistent iframe on eligible routes. The full-window Earth page and thumbnail generator skip this background. The iframe loads the same `rendering_globe-atmosphere.html` entry as the viewer with `backdrop=1`. Both use `@xyzmaps/harp-earth`. The example's `demo-backdrop.ts` handles parent messages, rotation, input and scheduling. The backing buffer is capped at 1.1 million pixels. The timer targets 15 frames per second while reading and 30 during exploration.
+Gatsby's `EarthBackgroundRoot` owns a persistent iframe on eligible routes. The full-window Earth page and thumbnail generator skip this background. The iframe loads the same `rendering_globe-atmosphere.html` entry as the viewer with `backdrop=1`. Both use `@xyzmaps/harp-earth`. The example's `demo-backdrop.ts` handles parent messages, rotation, input and scheduling. The flight targets 15 frames per second. Once it lands the existing quality controller adjusts rotation between 3 and 6 frames per second and can lower the 1.1 million pixel budget under sustained load. Turning off rotation keeps the clouds moving at 3 frames per second. Explore restores the original pixel budget and targets 30 frames per second.
+
+The renderer build emits `resources/earth/opening-preview.js` from the same atlas and projection as the iframe. Gatsby defers this small script until the preview canvas is in the document. The `EarthOpening` component carries the pixels, transform and elapsed flight time across Gatsby's root replacement. The full-window page and the backdrop both use it. Gatsby also preloads the route and static query JSON needed to mount the page. The post grid reserves space for images and requests later thumbnails near the viewport.
+
+The 224 × 224 preview and live camera use `opening-pose.js` for the same projected size, tilt and easing. The iframe inherits the host's elapsed time. It slows the approach near the midpoint while waiting for WebGL, which finishes the flight. The preview uses the live camera's link validator. Reduced motion and valid camera links skip the animation. The blog checks the same device and motion preferences before and after hydration. Pausing also stops the iframe preview during a slow download. Explore enables toolbar zoom immediately and advertises drag gestures once navigation is ready.
+
+The browser build resolves Three.js source modules independently so the optional survey reader can load its own dependencies on demand. Keep the injected JS API in `@xyzmaps/harp-earth/three.ts` narrow. The renderer map tests check the exported names.
+
+Start new orbital demos with `createOrbitView` and `beginOrbit` from `@xyzmaps/harp-earth/orbit`. Keep `@xyzmaps/harp-earth/startup`, map controls and the full Earth package out of the initial bundle. See `main.ts` and the dynamically imported `navigation.ts` in the Earth example. The map engine adopts the running orbit's renderer, scene and camera. The resulting MapView owns disposal. `detail.ts` attaches terrain and reuses the live textures. Consumers of the background's `earth-ready` event should read `event.detail.map` again after Explore to access the new MapView.
+
+The full viewer preloads the map engine alongside the orbital scripts. Shared camera links go straight to MapView and wait for terrain before reveal. The blog defers the map engine and terrain until Explore and caps the initial panorama at 2048 pixels when the shorter drawing-buffer dimension is below 700 pixels. The cap lifts on attachment.
+
+Run `EARTH_PREVIEW_URL=http://127.0.0.1:8011 node scripts/check-earth-startup.cjs` against a built site. The check holds the iframe document, orbital entry and map chunks separately. It checks the flight handoff, zoom during loading, texture reuse and preservation of the WebGL context.
 
 The Explore Earth button brings that iframe above the article. The parent pauses it during scrolling, while hidden or when another visible media element needs the viewport. Reduced motion, Save-Data, slow connections and devices reporting four or fewer cores or 4 GiB or less memory suppress automatic startup. The parent and iframe validate message origin and source.
 
@@ -201,7 +213,8 @@ sixth frame, with bounded history and at most 24 pending queries. It supports
 WebGL 1 and 2 timer extensions, rejects disjoint results, and releases query
 resources on disposal. Unsupported timers are reported explicitly; CPU timing
 is never labeled GPU timing. The full demo exposes a snapshot in the H debug HUD
-and `map.earth.performance`; the background's test event exposes
+and `map.earth.performance`; the blog iframe exposes `event.detail.performance` from
+`earth-ready` even before `map.earth` is attached. The separate orbital demo exposes
 `background.performance`. No synchronous GPU readback occurs in production.
 
 `scripts/build-atmosphere-lut.cjs` generates `earth/atmosphere-lut.json` before

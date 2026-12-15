@@ -13,21 +13,10 @@ import Markdown from "~/src/styles/markdown"
 import { rhythm } from "~/src/styles/typography"
 
 import EarthMapPage from "~/src/components/earthMapPage"
-const MapsBlockLazy = React.lazy(() => import("~/src/components/mapsBlock"))
+import MapsBlock from "~/src/components/mapsBlock"
 const GaussianSplatBlockLazy = React.lazy(
   () => import("~/src/components/gaussianSplatBlock"),
 )
-
-const MapsBlock: FC<{ slug: string }> = ({ slug }) => {
-  if (slug !== "/blog/maps/") return null
-  if (typeof window === "undefined") return null
-
-  return (
-    <Suspense fallback={null}>
-      <MapsBlockLazy />
-    </Suspense>
-  )
-}
 
 const GaussianSplatBlock: FC<{ slug: string }> = ({ slug }) => {
   if (slug !== "/blog/gaussian-splats/") return null
@@ -86,7 +75,7 @@ const BlogPost: FC<PageProps<Queries.Query>> = ({ data, location }) => {
                     />
                   </React.Fragment>
                 ))}
-                <MapsBlock slug={slug} />
+                {slug === "/blog/maps/" && <MapsBlock />}
                 <GaussianSplatBlock slug={slug} />
               </div>
             </InnerWrapper>

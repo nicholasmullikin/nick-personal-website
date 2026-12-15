@@ -9,7 +9,7 @@ import React, {
 import styled from "styled-components"
 
 import surface from "../../../static/harp/resources/earth/opening-surface.json"
-import { earthDemoUrl } from "../map5"
+import { earthDemoUrl, EarthOpening } from "../map5"
 import { graphicsSupport } from "../mapGraphics"
 
 const openingScene = earthDemoUrl("", true) + "&backdrop=1"
@@ -19,7 +19,26 @@ type DeviceNavigator = Navigator & {
   deviceMemory?: number
   connection?: Connection
 }
-const preferenceKey = "earth-background-motion"
+export const preferenceKey = "earth-background-motion"
+
+// Gatsby also runs this before React loads. Keep it independent of module state.
+export function backgroundMotion(key: string) {
+  const device = navigator as DeviceNavigator
+  const allowed =
+    !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+    !device.connection?.saveData &&
+    !/^(slow-2g|2g|3g)$/.test(device.connection?.effectiveType ?? "") &&
+    (device.hardwareConcurrency || 8) > 4 &&
+    (device.deviceMemory || 8) > 4
+  let enabled = true
+  try {
+    enabled = localStorage.getItem(key) !== "off"
+  } catch {
+    /* optional */
+  }
+  return { allowed, enabled }
+}
+
 const rotationKey = "earth-background-rotation"
 const MotionContext = createContext({
   allowed: false,
@@ -49,6 +68,7 @@ export function EarthBackgroundRoot({
   const [mediaVisible, setMediaVisible] = useState(false)
   const [previewReady, setPreviewReady] = useState(false)
   const [ready, setReady] = useState(false)
+  const [navigationReady, setNavigationReady] = useState(false)
   const canRender = allowed === true || exploring
   const closeExplore = useCallback(() => {
     setExploring(false)
@@ -103,21 +123,15 @@ export function EarthBackgroundRoot({
   useEffect(() => {
     const device = navigator as DeviceNavigator
     const media = matchMedia("(prefers-reduced-motion: reduce)")
-    const update = () =>
-      setAllowed(
-        !media.matches &&
-          !device.connection?.saveData &&
-          !/^(slow-2g|2g|3g)$/.test(device.connection?.effectiveType ?? "") &&
-          (device.hardwareConcurrency || 8) > 4 &&
-          (device.deviceMemory || 8) > 4,
-      )
+    const update = () => setAllowed(backgroundMotion(preferenceKey).allowed)
+    const initial = backgroundMotion(preferenceKey)
+    setAllowed(initial.allowed)
+    setEnabled(initial.enabled)
     try {
       setRotating(localStorage.getItem(rotationKey) !== "off")
-      setEnabled(localStorage.getItem(preferenceKey) !== "off")
     } catch {
       /* optional */
     }
-    update()
     media.addEventListener("change", update)
     device.connection?.addEventListener("change", update)
     return () => {
@@ -131,6 +145,7 @@ export function EarthBackgroundRoot({
       setMounted(false)
       setPreviewReady(false)
       setReady(false)
+      setNavigationReady(false)
       return
     }
     if (((!enabled || mediaVisible) && !exploring) || mounted || failed) return
@@ -140,21 +155,24 @@ export function EarthBackgroundRoot({
       else setMounted(true)
     }
     if (exploring) return start()
-    let timer = 0,
+    let frameId = 0,
       idle = 0
     const defer = () => {
       if (document.hidden) return
-      clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        if ("requestIdleCallback" in window)
-          idle = requestIdleCallback(start, { timeout: 200 })
-        else start()
-      }, 100)
+      // Let the first media intersection report arrive before starting WebGL.
+      cancelAnimationFrame(frameId)
+      frameId = requestAnimationFrame(() => {
+        frameId = requestAnimationFrame(() => {
+          if ("requestIdleCallback" in window)
+            idle = requestIdleCallback(start, { timeout: 200 })
+          else start()
+        })
+      })
     }
     defer()
     document.addEventListener("visibilitychange", defer)
     return () => {
-      clearTimeout(timer)
+      cancelAnimationFrame(frameId)
       if (idle) cancelIdleCallback(idle)
       document.removeEventListener("visibilitychange", defer)
     }
@@ -164,6 +182,7 @@ export function EarthBackgroundRoot({
     setFailed(true)
     setPreviewReady(false)
     setReady(false)
+    setNavigationReady(false)
     setMounted(false)
   }, [])
   useEffect(() => {
@@ -201,8 +220,13 @@ export function EarthBackgroundRoot({
         event.origin !== location.origin
       )
         return
-      if (event.data?.type === "earth-background-preview") setPreviewReady(true)
+      if (event.data?.type === "earth-background-preview") {
+        setPreviewReady(true)
+        send()
+      }
       if (event.data?.type === "earth-background-loaded") send()
+      if (event.data?.type === "earth-navigation-ready")
+        setNavigationReady(true)
       if (event.data?.type === "earth-background-ready") setReady(true)
       if (event.data?.type === "earth-background-exit") closeExplore()
       if (event.data?.type === "earth-background-focus-controls")
@@ -294,6 +318,10 @@ export function EarthBackgroundRoot({
       /* optional */
     }
   }
+  const starting =
+    !ready &&
+    !failed &&
+    (exploring || (enabled && !mediaVisible && allowed !== false))
   return (
     <MotionContext.Provider
       value={{
@@ -314,14 +342,11 @@ export function EarthBackgroundRoot({
             data-earth-interactive={exploring}
             data-earth-background
             data-earth-article={pathname.startsWith("/blog/")}
-            data-earth-starting={
-              !ready &&
-              !failed &&
-              (exploring || (enabled && !mediaVisible && allowed !== false))
-            }
+            data-earth-starting={starting}
             data-earth-preview={previewReady || undefined}
             data-earth-state={ready ? "ready" : "idle"}
           >
+            {starting && !previewReady && <EarthOpening />}
             {canRender && mounted && (
               <iframe
                 ref={frame}
@@ -340,7 +365,9 @@ export function EarthBackgroundRoot({
                   {failed
                     ? "3D Earth is unavailable in this browser."
                     : ready
-                      ? "Drag to rotate · Scroll or pinch to zoom · Esc to return"
+                      ? navigationReady
+                        ? "Drag to rotate · Scroll or pinch to zoom · Esc to return"
+                        : "Loading map controls… · Use + and − to zoom"
                       : "Loading Earth…"}
                 </ExploreHint>
                 <ExploreToolbar data-earth-toolbar>
@@ -436,11 +463,17 @@ const Backdrop = styled.div`
   user-select: none;
   background: var(--color-post-background, #161b22);
   contain: strict;
+  canvas[data-earth-opening] {
+    display: none;
+  }
+  &[data-earth-starting="true"] canvas[data-earth-opening] {
+    display: block;
+    position: absolute;
+    inset: 0;
+    margin: auto;
+  }
   &[data-earth-starting="true"] {
     background: ${surface.background};
-  }
-  &[data-earth-starting="true"]::after {
-    display: none;
   }
   iframe {
     position: absolute;

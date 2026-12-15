@@ -21,6 +21,7 @@ test("asset import rejects corruption without replacing the served renderer, the
       "earth-road-worker.LICENSE.txt": "worker licenses",
       "resources/earth-theme.json": "{}",
       "resources/earth/opening-surface.json": "{}",
+      "resources/earth/opening-preview.js": "{}",
       "resources/earth/night-lights.jpg": "night",
       "resources/earth/cloud-coverage.webp": "coverage",
       "resources/earth/cloud-coverage-orbit.webp": "orbit coverage",

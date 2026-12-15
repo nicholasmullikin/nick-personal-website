@@ -52,7 +52,8 @@ test("redirected height offsets change which terrain occludes imagery", () => {
   camera.position.z = 10
   camera.updateMatrixWorld()
   const map = { canvas: { width: 480, height: 480 }, camera }
-  const ridge = plane(15, 0), plain = plane(14, -1)
+  const ridge = plane(15, 0),
+    plain = plane(14, -1)
   const g = ridge.objects[0].geometry
   const offsets = new THREE.BufferAttribute(new Int16Array(9), 1, true)
   g.attributes.terrainSourceOffset = offsets
@@ -774,17 +775,20 @@ test("offline panorama swaps tiers both ways without unloading the displayed glo
     },
   }
   const surface = createGlobalSurface(THREE, loader, map, "", {}, () => {})
-  const move = distance => {
+  const move = (distance, maxWidth) => {
     camera.position.set(0, 0, 6378137 + distance)
     camera.lookAt(0, 0, 0)
     camera.updateMatrixWorld()
-    surface.update(3)
+    surface.update(3, false, maxWidth)
   }
   move(28000000)
   assert.ok(requests[0].url.endsWith("/surface-2k.webp"))
   const two = new THREE.Texture(),
     four = new THREE.Texture()
   requests[0].success(two)
+  move(5000000, 2048)
+  t.mock.timers.tick(1000)
+  assert.equal(requests.length, 1, "compact orbit keeps the 2K surface")
   move(5000000)
   t.mock.timers.tick(450)
   assert.ok(requests[1].url.endsWith("/surface.webp"))
@@ -960,7 +964,10 @@ test("both checked-in page encoders preserve mip lengths, north-up snapshots and
 test("unused arrivals wait for the outgoing pinned pages before decoding again", () => {
   const { createReadmission, coversPreviousSample } = load("imagery-admission")
   const admission = createReadmission(200, 2, 380)
-  const pages = new Map([["a", { bytes: 120 }], ["b", { bytes: 80 }]])
+  const pages = new Map([
+    ["a", { bytes: 120 }],
+    ["b", { bytes: 80 }],
+  ])
   admission.evicted({ key: "c", bytes: 100, readyAt: 20 }, 30, 4)
   admission.updatePinned(pages, new Set(["a", "b", "mosaic"]))
   assert.equal(admission.blockedUntil("c", 200, 4), 410)
@@ -972,30 +979,52 @@ test("unused arrivals wait for the outgoing pinned pages before decoding again",
   assert.equal(admission.blockedUntil("c", 1000, 6), 0)
   admission.evicted({ key: "c", bytes: 100, readyAt: 500, drawn: true }, 510, 6)
   assert.equal(admission.blockedUntil("c", 515, 6), 0)
-  assert.equal(coversPreviousSample({ z: 2, x: 3, y: 1 }, [{ mx: 0.999, my: 0.25 }]), true)
-  assert.equal(coversPreviousSample({ z: 2, x: 0, y: 1 }, [{ mx: 0.999, my: 0.25 }]), false)
+  assert.equal(
+    coversPreviousSample({ z: 2, x: 3, y: 1 }, [{ mx: 0.999, my: 0.25 }]),
+    true,
+  )
+  assert.equal(
+    coversPreviousSample({ z: 2, x: 0, y: 1 }, [{ mx: 0.999, my: 0.25 }]),
+    false,
+  )
 })
 
 test("coarsening reserves bounded inherited slots for visible native detail", () => {
   const { carriedPages, selectPages } = load("imagery-coverage")
   const tile = { z: 16, x: 0, y: 0 }
   const page = (z, x, y) => ({ entry: { z, x, y }, alpha: 1 })
-  const offscreen = page(20, 15, 15), sharp = page(20, 0, 0), broad = page(18, 1, 0)
+  const offscreen = page(20, 15, 15),
+    sharp = page(20, 0, 0),
+    broad = page(18, 1, 0)
   const samples = [
     { mx: 0.4 / 2 ** 20, my: 0.4 / 2 ** 20, z: 20 },
     { mx: 1.4 / 2 ** 18, my: 0.4 / 2 ** 18, z: 19 },
   ]
-  const carried = carriedPages([offscreen, broad, sharp], tile, samples, 2, () => 1)
+  const carried = carriedPages(
+    [offscreen, broad, sharp],
+    tile,
+    samples,
+    2,
+    () => 1,
+  )
   assert.deepEqual(carried, [sharp, broad])
   const mesh = { tileKey: { level: 16, column: 0, row: 0 } }
-  const plan = selectPages([{ tile: mesh, z: 22, u: .1, v: .1 }], 1, 1)
+  const plan = selectPages([{ tile: mesh, z: 22, u: 0.1, v: 0.1 }], 1, 1)
   assert.equal([...plan.selected.values()][0].z, 20)
 })
 
 test("reused terrain material releases detail textures when the new cut has no pages", () => {
   const { createRefinement } = load("imagery-refinement")
   const capabilities = { maxTextures: 16, getMaxAnisotropy: () => 1 }
-  const refinement = createRefinement(THREE, { renderer: { capabilities } }, {}, {}, {}, {}, true)
+  const refinement = createRefinement(
+    THREE,
+    { renderer: { capabilities } },
+    {},
+    {},
+    {},
+    {},
+    true,
+  )
   const neutral = new THREE.Texture()
   const texture = new THREE.Texture()
   const tile = { z: 12, x: 1, y: 2 }
@@ -1003,7 +1032,8 @@ test("reused terrain material releases detail textures when the new cut has no p
   const cache = new Map([[entry.key, entry]])
   const uniforms = refinement.uniforms(neutral)
   const state = {
-    tile, material: { uniforms },
+    tile,
+    material: { uniforms },
     details: [{ entry, alpha: 1, uv: [2, 2, 0, 0] }],
   }
   refinement.bind(state, [entry], "a", cache, new Set(), neutral, 0, true)

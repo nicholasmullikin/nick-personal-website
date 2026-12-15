@@ -23,6 +23,7 @@ async function verify(directory) {
     "earth-road-worker.LICENSE.txt",
     "resources/earth-theme.json",
     "resources/earth/opening-surface.json",
+    "resources/earth/opening-preview.js",
     "resources/earth/night-lights.jpg",
     "resources/earth/clouds.jpg",
     "resources/earth/cloud-noise.webp",

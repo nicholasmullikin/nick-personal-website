@@ -72,7 +72,7 @@ async function main() {
       await installProbe(page)
       await page.goto(base + "/blog/maps/")
       await page.waitForFunction(
-        () => document.querySelectorAll("h3").length >= 4,
+        () => document.querySelectorAll("main h2").length >= 4,
         null,
         { polling: 100, timeout: 60000 },
       )
