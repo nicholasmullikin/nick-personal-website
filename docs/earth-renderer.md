@@ -51,9 +51,13 @@ The implementation draws on [Guerrilla's Nubis weather/Perlin-Worley approach](h
 
 ## Source release
 
-The [build manifest](../static/harp/earth-build.json) pins the renderer by full Git commit in [the Earth fork](https://github.com/nicholasmullikin/xyz-threejs). Publish that commit to the fork before releasing the site. CI fetches the pinned commit, checks every input including the Yarn lockfile, and runs the terrain and Earth unit tests against it.
+The [build manifest](../static/harp/earth-build.json) pins the renderer by full Git commit in [the Earth fork](https://github.com/nicholasmullikin/xyz-threejs). Publish that commit to the fork before releasing the site. CI installs the pinned renderer's locked dependencies, rebuilds into an empty temporary directory and checks the generated input inventory and asset hashes against the site manifest. The site may also retain hashed scripts from the previous release for browsers finishing an older page load.
 
-Run these commands in the site checkout to inspect the current release and verify it against the sibling renderer checkout.
+The Vercel build runs asset verification, Gatsby, site type checks and lint. To require the renderer rebuild and browser tests before promotion, select the GitHub Actions `build` job from the Release workflow in [Vercel Deployment Checks](https://vercel.com/docs/deployment-checks). That setting lives in the Vercel project.
+
+The release workflow and local `pnpm test:maps` command run the site tests followed by the renderer's `scripts/*.test.js` suites.
+
+Install the sibling renderer dependencies with `yarn install --immutable` in its checkout first. Then run these commands from the site checkout.
 
 ```sh
 node scripts/import-earth.cjs --verify
@@ -83,7 +87,6 @@ pnpm sync:harp
 Run `pnpm test:maps:nasa` for a [NASA EPIC comparison](../scripts/fixtures/epic/README.md) with aligned photographs, interactive sliders, heatmaps and numeric regression checks.
 
 Run `node scripts/check-earth-extraction.cjs /tmp/earth-run` with `EARTH_PREVIEW_URL` set to each build in turn. Use a separate directory per run. Each run writes eight PNGs and matching JSON measurements. Serve the site assets at the same origin as the renderer. The fixture rejects outside requests and selects relief so clouds and live data cannot obscure terrain changes.
-
 
 ```sh
 pnpm test:maps

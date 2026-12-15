@@ -41,15 +41,16 @@ jobs:
           ref: ${{ steps.earth.outputs.revision }}
           path: xyz-threejs
           persist-credentials: false
-      - name: Check renderer inputs and install locked dependencies
-        run: |
-          node scripts/verify-earth-source.cjs
-          cd ../xyz-threejs
-          node .yarn/releases/yarn-4.9.2.cjs install --immutable
+      - name: Install locked renderer dependencies
+        working-directory: xyz-threejs
+        run: node .yarn/releases/yarn-4.9.2.cjs install --immutable
+      - name: Reproduce the shipped Earth renderer
+        run: node scripts/verify-earth-source.cjs
       - run: pnpm build
       - run: pnpm typecheck:maps
       - run: pnpm lint
-      - run: pnpm test:maps
+      - name: Test the site and its pinned mapping packages
+        run: pnpm test:maps
       - name: Test scene exports
         run: |
           python3 -m pip install numpy

@@ -42,3 +42,37 @@ for (const [name, expected] of Object.entries(inputs)) {
     throw Error("Missing or changed renderer input: " + name)
 }
 console.log(`Verified ${Object.keys(inputs).length} inputs at ${revision}`)
+
+// Only the renderer knows the complete dependency graph. Build into an empty
+// directory so stale chunks can't satisfy the comparison.
+const output = fs.mkdtempSync(
+  path.join(require("node:os").tmpdir(), "verify-earth-"),
+)
+try {
+  execFileSync(process.execPath, ["scripts/build-earth.cjs", output], {
+    cwd: root,
+    stdio: "inherit",
+  })
+  const rebuilt = JSON.parse(
+    fs.readFileSync(path.join(output, "earth-build.json"), "utf8"),
+  )
+  if (rebuilt.inputHash !== inputHash)
+    throw Error("Renderer input inventory differs from the pinned build")
+  for (const [name, digest] of Object.entries(rebuilt.assets)) {
+    if (manifest.assets[name] !== digest)
+      throw Error("Rebuilt renderer differs from shipped asset: " + name)
+  }
+  // A rollout may also ship the previous version's hashed scripts.
+  for (const name of Object.keys(manifest.assets)) {
+    if (
+      !Object.hasOwn(rebuilt.assets, name) &&
+      !manifest.retainedAssets?.includes(name)
+    )
+      throw Error("Unexpected shipped renderer asset: " + name)
+  }
+  console.log(
+    `Reproduced ${Object.keys(rebuilt.assets).length} renderer assets`,
+  )
+} finally {
+  fs.rmSync(output, { recursive: true, force: true })
+}

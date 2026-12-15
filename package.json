@@ -10,7 +10,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "gatsby build",
+    "build": "node scripts/import-earth.cjs --verify && gatsby build",
     "develop": "gatsby develop",
     "start": "gatsby develop",
     "serve": "gatsby serve",

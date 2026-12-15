@@ -1,109 +1,344 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="earth-worker-earth-decoder" content="earth-decoder.4c0df60c1e3c.js"><meta name="earth-worker-earth-horizon" content="earth-horizon.d156f473e7dc.js"><meta name="earth-worker-earth-noise" content="earth-noise.7543955ac0c4.js"><meta name="earth-worker-earth-bc7" content="earth-bc7.98b3582e04a4.js"><meta name="earth-worker-earth-lidar" content="earth-lidar.2d68f093dbbe.js"><meta name="earth-worker-earth-canopy" content="earth-canopy.db4ee246592b.js"><meta name="earth-worker-earth-weather" content="earth-weather.a2d0f06fd905.js"><meta name="earth-worker-earth-road-worker" content="earth-road-worker.5e9b3fc7a679.js"><meta name="earth-versioned-asset" content="earth-background.bundle.6c81cd2de104.js"><meta name="earth-versioned-asset" content="rendering_globe-atmosphere_bundle.5198000a63f7.js"><meta name="earth-versioned-asset" content="earth-roof-catalog.cdc3c44466ae.js"><meta name="earth-versioned-asset" content="earth-street-lights.44c1beb7f40d.js"><meta name="earth-versioned-asset" content="earth-survey-regions.e069956730bd.js"><meta name="earth-versioned-asset" content="earth-lidar-surface.76818394be51.js"><meta name="earth-versioned-asset" content="earth-survey.743a37e9bf0c.js"><meta name="earth-versioned-asset" content="earth-open-terrain.150a9d120dcd.js"><meta name="earth-versioned-asset" content="earth-shared.9e1967a5170a.js"><title>Interactive Earth</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:black}#mapCanvas{width:100%;height:100%;position:absolute;inset:0}#copyrightNotice{display:none}</style></head><body><canvas id="mapCanvas"></canvas><div id="app"></div><div id="copyrightNotice"></div><div id="earth-start" aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle closest-side at center, #277bd0 0%, #2072c4 29%, #135ca8 46%, #084483 54.6%, #000 55%)"></div>
-<template id="earth-entries"><script defer src="earth-shared.9e1967a5170a.js"></script><script defer src="rendering_globe-atmosphere_bundle.5198000a63f7.js"></script></template>
-<script>
-requestAnimationFrame(() => requestAnimationFrame(() => {
-    for (const entry of document.querySelector("#earth-entries").content.querySelectorAll("script")) {
-        const script = document.createElement("script");
-        script.async = false;
-        script.src = entry.src;
-        script.onerror = () => {
-            const surface = document.querySelector("#earth-start");
-            if (surface) surface.remove();
-            if (parent !== window && new URLSearchParams(location.search).get("backdrop") === "1")
-                parent.postMessage({type:"earth-background-failed"}, location.origin);
-            else document.body.append("Earth could not load. Reload to retry.");
-        };
-        document.head.appendChild(script);
-    }
-    (function drawOpeningSphere(surface, atlas) {
-    if (!surface) return;
-    const canvas = document.createElement("canvas");
-    const size = Math.min(224, Math.max(32, Math.ceil(.55 * Math.min(innerWidth, innerHeight))));
-    canvas.width = canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const width = atlas.rows[0].length, height = atlas.rows.length;
-    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    const palette = Uint8Array.from(atlas.palette.match(/../g), pair => parseInt(pair, 16));
-    const texels = new Uint8Array(width * height * 3);
-    let offset = 0;
-    for (const row of atlas.rows) {
-        for (const char of row) {
-            const index = 3 * alphabet.indexOf(char);
-            texels[offset++] = palette[index];
-            texels[offset++] = palette[index + 1];
-            texels[offset++] = palette[index + 2];
-        }
-    }
-
-    const params = new URLSearchParams(location.search);
-    const view = (params.get("view") || "").split(",").map(Number);
-    const hasTarget = view.length === 6 && view.every(Number.isFinite)
-        && Math.abs(view[0]) <= 85 && Math.abs(view[1]) <= 180;
-    const radians = Math.PI / 180;
-    const latitude = (hasTarget ? view[0] : 38.5) * radians;
-    const longitude = (hasTarget ? view[1] : -98.5) * radians;
-    const sinLat = Math.sin(latitude), cosLat = Math.cos(latitude);
-    // Local east/north/up sun vector. The opening flight begins at sunrise.
-    const now = new Date();
-    const day = (now.getTime() - Date.UTC(now.getUTCFullYear(), 0, 1)) / 86400000;
-    const declination = 23.44 * radians * Math.sin(2 * Math.PI * (day - 80) / 365.25);
-    const sun = params.get("sun");
-    const hour = Number(sun);
-    const angle = sun !== null && Number.isFinite(hour) && hour >= 0 && hour <= 24
-        ? ((hour - 12) * 15 + longitude / radians + 112.15) * radians
-        : -Math.acos(Math.max(-1, Math.min(1, -Math.tan(latitude) * Math.tan(declination))));
-    const midday = Math.cos(declination) * Math.cos(angle);
-    const lightEast = -Math.cos(declination) * Math.sin(angle);
-    const lightNorth = cosLat * Math.sin(declination) - sinLat * midday;
-    const lightUp = sinLat * Math.sin(declination) + cosLat * midday;
-
-    const sky = [112, 174, 246];
-    const frame = ctx.createImageData(size, size);
-    const slope = .55 * Math.tan(20 * radians) * Math.min(1, innerWidth / Math.max(1, innerHeight));
-    const eye = Math.sqrt(1 + 1 / (slope * slope));
-    for (let y = 0; y < size; y++) {
-        const ny = 1 - 2 * (y + .5) / size;
-        for (let x = 0; x < size; x++) {
-            const nx = 2 * (x + .5) / size - 1;
-            const radius2 = nx * nx + ny * ny;
-            if (radius2 >= 1) continue;
-            // Intersect the camera ray with the unit sphere. The discriminant
-            // simplifies to 1-r² when the edge of the disk is the tangent ray.
-            const depth = (eye - Math.sqrt(1 - radius2)) / (1 + slope * slope * radius2);
-            const east = nx * slope * depth, north = ny * slope * depth, up = eye - depth;
-            const u = (longitude + Math.atan2(east, up * cosLat - north * sinLat)) / (2 * Math.PI) + .5;
-            const v = Math.asin(Math.max(-1, Math.min(1, up * sinLat + north * cosLat))) / Math.PI + .5;
-            const tx = (u - Math.floor(u)) * width - .5;
-            const ty = Math.max(0, Math.min(height - 1, v * height - .5));
-            const left = Math.floor(tx), bottom = Math.floor(ty);
-            const a = 3 * (bottom * width + (left + width) % width);
-            const b = 3 * (bottom * width + (left + 1) % width);
-            const next = bottom < height - 1 ? width * 3 : 0;
-            const fx = tx - left, fy = ty - bottom;
-            const direct = east * lightEast + north * lightNorth + up * lightUp;
-            // Approximate daylight airlight over the dark Blue Marble ocean.
-            // The live atmosphere replaces this broad limb tint on first draw.
-            const day = Math.sqrt(Math.max(0, direct));
-            const light = .17 + .83 * day;
-            const haze = day * (.45 + .25 * (1 - up));
-            const pixel = 4 * (y * size + x);
-            for (let c = 0; c < 3; c++) {
-                const lo = texels[a+c] * (1-fx) + texels[b+c] * fx;
-                const hi = texels[a+next+c] * (1-fx) + texels[b+next+c] * fx;
-                const surfaceColor = light * (lo * (1-fy) + hi * fy);
-                frame.data[pixel+c] = surfaceColor + haze * (sky[c] - surfaceColor);
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="earth-worker-earth-decoder"
+      content="earth-decoder.4031d44e9a96.js"
+    />
+    <meta
+      name="earth-worker-earth-horizon"
+      content="earth-horizon.2b56a6c99fe3.js"
+    />
+    <meta
+      name="earth-worker-earth-noise"
+      content="earth-noise.7543955ac0c4.js"
+    />
+    <meta name="earth-worker-earth-bc7" content="earth-bc7.98b3582e04a4.js" />
+    <meta
+      name="earth-worker-earth-lidar"
+      content="earth-lidar.2d68f093dbbe.js"
+    />
+    <meta
+      name="earth-worker-earth-canopy"
+      content="earth-canopy.db4ee246592b.js"
+    />
+    <meta
+      name="earth-worker-earth-weather"
+      content="earth-weather.a2d0f06fd905.js"
+    />
+    <meta
+      name="earth-worker-earth-road-worker"
+      content="earth-road-worker.5e9b3fc7a679.js"
+    />
+    <meta
+      name="earth-versioned-asset"
+      content="earth-background.bundle.73b6c7992919.js"
+    />
+    <meta
+      name="earth-versioned-asset"
+      content="rendering_globe-atmosphere_bundle.563e795c6032.js"
+    />
+    <meta
+      name="earth-versioned-asset"
+      content="earth-roof-catalog.022bd3081c04.js"
+    />
+    <meta
+      name="earth-versioned-asset"
+      content="earth-street-lights.44c1beb7f40d.js"
+    />
+    <meta
+      name="earth-versioned-asset"
+      content="earth-survey-regions.e069956730bd.js"
+    />
+    <meta
+      name="earth-versioned-asset"
+      content="earth-lidar-surface.76818394be51.js"
+    />
+    <meta name="earth-versioned-asset" content="earth-survey.743a37e9bf0c.js" />
+    <meta
+      name="earth-versioned-asset"
+      content="earth-open-terrain.150a9d120dcd.js"
+    />
+    <meta name="earth-versioned-asset" content="earth-shared.784661a31769.js" />
+    <title>Interactive Earth</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: black;
+      }
+      #mapCanvas {
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        inset: 0;
+      }
+      #copyrightNotice {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="mapCanvas"></canvas>
+    <div id="app"></div>
+    <div id="copyrightNotice"></div>
+    <div
+      id="earth-start"
+      aria-hidden="true"
+      style="
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(
+          circle closest-side at center,
+          #277bd0 0%,
+          #2072c4 29%,
+          #135ca8 46%,
+          #084483 54.6%,
+          #000 55%
+        );
+      "
+    ></div>
+    <template id="earth-entries"
+      ><script defer src="earth-shared.784661a31769.js"></script>
+      <script
+        defer
+        src="rendering_globe-atmosphere_bundle.563e795c6032.js"
+      ></script
+    ></template>
+    <script>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          for (const entry of document
+            .querySelector("#earth-entries")
+            .content.querySelectorAll("script")) {
+            const script = document.createElement("script")
+            script.async = false
+            script.src = entry.src
+            script.onerror = () => {
+              const surface = document.querySelector("#earth-start")
+              if (surface) surface.remove()
+              if (
+                parent !== window &&
+                new URLSearchParams(location.search).get("backdrop") === "1"
+              )
+                parent.postMessage(
+                  { type: "earth-background-failed" },
+                  location.origin,
+                )
+              else
+                document.body.append("Earth could not load. Reload to retry.")
             }
-            frame.data[pixel+3] = 255;
-        }
-    }
-    ctx.putImageData(frame, 0, 0);
-    canvas.style.cssText = "display:block;width:55vmin;height:55vmin";
-    surface.style.cssText += ";display:grid;place-items:center;background:black";
-    surface.appendChild(canvas);
-    performance.mark("earth-opening-sphere");
-    if (parent !== window && params.get("backdrop") === "1")
-        parent.postMessage({ type: "earth-background-preview" }, location.origin);
-})(document.getElementById("earth-start"), {"palette":"f7f8f8f0f0f0edf0f2eeeff0ebedefe5e7e9bdbfbeb09570858e9786785f7864455a6e84525a59554f33354d634d4228393e26303e302f331b21426d253a32242e1a212c0e1a427a163c6e11356a153254102c590c295b0f27511729250c234c0c21490b1e451220250a1b3f081c4408193c08183a08163708153307143105143306122e06112b06102a04112d050e27050d25020d2c050c23040b2003091f03091c030819030718020617020515040614020614020514020513010314010210","rows":["BBBBBDEEEEEFDDDDDDBDDBBBBBBBBBDBDBDDDDDBBBBBBBBDBBBBBBBBBBDBBBBBBDDBBBDDDDBDBBBDBBDDDDDDDDDDDDBBDDDDDDBBBBBBBBBBDDDDBDDBDBAAABAB","FFFFFFFFFGFFFFFFFFFFEEEEDDDBBBDEEDDDDDFFFFEEEBDDBDDBDBDDBBDBDBDDBBBBBDBBDBBBBBBDBBDBBDBBBBBBBBBBBBBBBBBBBDBDDBDDDDDBBBDEDFFGFFFF","FFFFDBBDDDBBBBBDBDDDDDDEDDEDBBDDDBBDDBDDDFEFFFEEFFEEEEEDDDDDDDDDDBBDBBDBBDDDDDBBBDBBBDDDBDDDDDBBBBBDDCDDCCCCCCCCCCCECEEFGGGGFFFF","ABDDEFBAAABEEEEEEEEDEDDDDEDEBBBDDFFEDDDBBBBBAAAABBAAABEFEEEDBDBBDBBBDCCCCDCCCCCBBBBBBBBBBBCCCBBBBBBCDCCDDCCCCCCCCCCDEEEFGFAAAAAA","LLLLXXOIGGFBBAAAAAABAAAAAAABEEDDDFABBBBEDCCFGGIILLLIGGEAAEEEDDDDCDDDDBBBDBCBBBBBBBDBBBCCCCCCCCCCCBBBBBBCCCCCCCCCCDCBBBDEFGIIIIIL","ZccfklqxxqaOLIIIIIGFGGGGIIIFBABBDFGFEFFEFFIXXYZZXXccccOGGAAAACCDDCBDBEDBCBEEEEEEDDDDDEEFFCECECCCCCBBCCCCCCCCCCCCCCCCDEEEFFIOYZZZ","Ydnprtsrrsw000xxxkdbcccccccLIILLLXXXLIEEFEIZYZZbdjmnorxyqOLGGFFCCFEEFAAEFFAAAAAACCEEEDCFFAAAACEEEECEEECEECCEEEEEEECCCAAAAFFGOZZb","mprpppoppptsrsrvsrpqnlnpnprx00xxlfddcOIIFAIZbklopsvwy00z3//4qfdOOaTOLLOTaTLIILIGFEAAAFFFGGLIGAAAAACAAAAAAAAAAAAAAAACCFGILOObfhll","gghhhmopprrpprswyz1002110011zz1yyywvolfYLGIXZgmtz001123443369/++qq0xq0+++4+mx+xkZOIILTabccffZLLLLLFGGGLIGILIGIIIGILOOTfkkkgfghjj","jkgfdgghhkmortwzyz598855885555411ywytrojfbOLXbkjjtz1024348985553ss2632365563262104+++0xunmonjlqxqkbfkqqqmmxxxxxxqxxxxnhfbdddfhml","yvrooonhgdfhmprtwvy234599955853541323ytrlnqkddhbbgdfhjlytrv03885//85458888888888666621z0wrfdbZmtttywwwttvvvvwyzzyssomgfffkls0300","44300wsojhfdfljjmorvwvyyzwzy132599521yqhlrpptrnjjhggjgdzwyvtroosvz3+9545998888999/9533vlmjdZblzztsstsvvwyyz0010yvrnkghjmot8///55","998540vsommjlhdfjnnlhghlmotvwz84592wsjTOadddhnpojgaaps1vw0srmhffhfjszwrpt1888slptss1z1wnogbbl01wttpoppopvvwy0ytpolgdlooppzmbjz95","328850zzyyvspoptyvojjffjlnpswy3211yrlONUXXTTZbddbgjmjrsryspnhdbbdhllhjjjms198rdflrvv13zrkZXbmrvtrponnlljmqoswnjkhgjltrsvrphXXYs/","o194854950yzz1111wrnmjgfhlostwzzyvtplLJQTXXYbopror+420swspokfgjlnnmnrvwz13yv0ystvvtsyvfYXXcjmoppnjhhhjhjlnmprnljhjrrjjy0ztjXXXYb","lz5/98952228888820ytpnkfgkmpuvvtrrmmkOMPOXXo//////5883zwrnhfglprwwlv21y2/94phgfdddfovwrbZdjjjlmljhghhllnpprtwwvtrs0mcr1133pTaZZb","YZdo394859988888841yromgfhlosttrolhjhaRPPXXj/45555885zyvnjglooporwww14211494ndbdddhrz49zrpljghhffgjnnqpsvvwz04420z3jjn10340aOaYZ","flnr038488888888841ywsnhfjmpvrmjlnnoodSPQRXXp/5888893wvrmhfhllswv551vz9/pfy04vgghjow488yppnffghfgjnrtsvwy02345559/lYat1z22rbXaUd","o3/1z95388888884310ywtphfjorplhjnrprtlQNQQPOXw998843ztrqnggkkjt8/84931yuyktp1/vhhfjv593yvvpdgnmnnouvz312++//////0hUUap1y5ybYYYUd","2943888988888841wprrronhgkjljjjnqoooruOKPPPQTZs12221srsonhhnpomv38553waTdovlm99hgqomz9zywvohgmmquy0z294pleinuxkbTRPPPe01ybZbZZZd","p/3588888885950yvpppnmjgfhjlmnnlnqoosxUKPPQQSaboovpgljtvpnhjpupmo283scOPNPekd34bdvzspz41yvlgmmhgrojjz92vfNPSNOTMNNKNPSs0fYdbfbnh","d34888888821ztsssspnmmjffgklmmmjloqrs0UKPQQSSSadnnmdhm11vrlhnsyyjy/3kXKKNNPad12hcs510syyvpjlprndhddk139/aNPPNPPNKJKNPQexdZddgdsj","Zr958888841tmptsspnmjjhffhhhjllllmoppxeKNSSSVWeXdhvyz494zslhqty12mv4fMKJKNPRZr0hby/994wsnhlrpvoo300t389fOKPPPPPNKJKNPPewfZffgnwn","Zj/58843311vz0vrnlmjhhghjnnnmmnnonmwyxnJNWSWSSVUYbnv59854yols144/mg0ZJKJKPPQUglRQv4y31zrjmrvw0pp88932zofMNPNNNNPKKKKPRZhbZgZhvwn","bb28481z1zy0zypmloommlhhlnqrsurrsvmo23rJKWSWSQSSSUfsw3888zsjn1559zngTKKKKNPSUcfUPr1ortlhgpyz45po855/1w3pTMNKKNNNKKKKPXYbYbddgghm","bZo+34410vnroljjpspnmlkgjnqrstuvvwynr1aJNSWWSQQQSVbuy3982rlhlv4589/hMKNNPPPPVacaPe01hhjglt145/yn949899+rZYXNNNNNNNNQYXbdghlobgdd","bbm158480vrfdfhttpqnmljghmnpnnouv01zjRKSWWWSSQQQSVjv05892skhloz9859mMPQQQQQQSWadRSuznbnhn18559pm/4498834v8bXRPPPRXRUZbpkjtpfhgdb","dny1/wj998zw0yrsrpqqnmjhgjovrnmorw11aPWWWWWSSSSQSSex08885vjkorz9886uaQVSVWSSWSUkgdwvrdhlmw9853zp93z3z31w1/sYXXUQTXadkwodfnndgffd","swt0vlj484344vltvvtrppplhhnvvonrst1hRWWWWWWWWWSQSPQi38892ujgnsz4884qaSSSSSSSVSdkpmptlYgojj98848y484392tmmogdaXXXXXTYhabjfjjhtz1t","/924yoz554582soy11zwvtsplgjppqprrsuOWWWWWWWWWWSSSSSU09584smhlv0t191kaWQSSQVPPSdrvvsjbhpnjb19848w394/qdaaTXagorgXXeWWepyfbbhny/52","85483v8884210yyz01zyvsssolhjmnnnnmhRWWWWWWWWWWWWWSUgv5//8yphlv1yw3vbSSSWWWVPNParz4zbhrpnmhw/505tz18oUUXXTYajsrjaeWWeZagbZdhhjw35","8455895511zzwvvwvyz0wssrqnmhkjjgbdcUWWWWWWWWWWWUaflvwywvzvnmt243yrfeWSWWWWSVSNNkw35yywwlmno42z1sw1uaWaTWWUagjaaegmhbbhhbblvttty8","8588848rtzvyvvtvvwyzysponmlhhhfbbggaVWWWWWWWWWRYnvvsljlnz1y14++/1pcUWWWWWWWWQKKRj1930zphqjfwywynpydeeXTVWWgofajqtnhvz5nbdnvvvs28","858854rm03842yvwvvwwvtrqonmhkjhgbdhfeWSWWWVWWUYjstvnhlrso39wjimipdaeWWWWWWWQNNNKKg+3ynjlphbjusulmdaaeXXXaWh+lmzs1thtv0ogjrzzty55","11984zmt35449841zyywtrrponlhjmmmkcaaeWWSSWWaTbusyyrnovztl1xgVSSSRUSSWVWWWWQPSSNKJM+3ohszyhbbUonlhbXaTXXYZadje35stmggfmsrv3+1r088","55812w32885888434410wtrpmlhhmonnkfUaaUQQRRacn131vnt145982jYSSQQPQQPNNNNPNKNNSPKKJHaznsywzgbRUnjjdbYTXRTcdZZaU89ztmnrow453s0rs598","48543485888884333410ytrronhgjqqjaSadnhTdlZZn983plz9+8952+fNPNKKJKJJHJJJJJHJKPNKMTaZgpvrrscaNRkhhdZYURSUdsjaTi/9240rw//9240yw3838","43/53889+8888533451ytponlnhkliUSVeTYdnq01bh493pjs45588zhndJJJHHHHHHHHHHHHHHJJJOMHJMfqpqnnZNKMffddTOQNSUYhxeUr9+135rhz324944489v1","vprv4991y8888888851vrqnlhjheQQUUVnjhfdUjmf2/44tjt49841sjhfJHHHHHHHHHGHHHHHHHHMTJHHHHOqjjfYNNNRbcZRQSSUXYcnhi058433thtz155323wnrw","18yv11yno5888988830wspomhfUPPUcTUgmgUagy+/9588zlp5++3251uaHHHHHHHHHHHHJHHHHHJTJHHHHHHgkdTNNNNNNOaNPWWSUUXYdr/49900nl02411z345wjp","991vosvyy498844331vtrppjTaPKNaqjZbYTTm++8588980np2+++888vcIHHHHHHHHHHHHHHHHHLOJHHHIJMaaTJJKKKKKNSSSWSSSSSUTjj2ww3vf3842434888835","1yyps53458884110y0yvrpqOOPKJNOZbgcTOb/589988892njv5++988zlaHHHHHHHHHHHHHHHHHOJHHHIOLLJJJHHJJJKNPQWWSSSVSSWUXXbst2pgz355988888898","z28895488884441yvywsrqaMKKJKPSaUaTUTb1394498884rhlrz1w393tjZKJHHHHHHHHHHGHHHHHHHHLJHJJHHJHJKNKKKNNMSVSWSQSSOXXdwzgs/885588888589","43588458888885211zvtrcMJKKJJNQWWWWSaYv/91w34888yngglojy/4srqOKJHHHHHJLZLLOaTJHHHHJJJJJHJJJNKJJJJKKPQSSWSPQPOXXajpcy/559yp+88500z","sw958888888888889410gMJKKKKKNQWSSWWSUf0454139112vmfddhpz4wjwqOMMKJJJXZmkbdfaOHHHKKJJJJJJKKKHHHJJJJKNPNNPNNNXXUTaUUs/5885r099zvsm","9885888888888895431nRNKKKNNKNPSSQSWWSTfs395588944yphZbbjy8vygNNMbdaTTafUOONKKKKKKMXJJJJJKJHJHHHHHHJKJJJNPNRTOUcZZUd478853z2925z3","88888888885311ytpnldSKKJNKNKNPQQQQQWWUTXdu4//3pv35wrdbdnr390aNNNOcdagRTQRRRNNRRPPOXJHJJKKKNJJHJHHJJJJJJKNPNPSUgffdat/+5895480389","8888888888850vspnhfdSNNNNKKNPPPQSWVVWWWTTabgkZby+zpnhdfhnv1yheURPRUURTSSSQYZbbUPQYLJJJJJKKNNNNKKKKJJJJHHJKKKPWSembUah2/588550888","8855588888541ytrmfdbVNSSPNKNPQSWW6WWWVWWVaTTTXXZjzwrngdjvvy11ucRQSQPRVQQVQRRRRSNNRMJKKJKKKKKNNKJKJJKKKKJKKNNNSSSWZTbdfr+58941988","59///5444330trpnjdbaRSSQNNNPQSWWWWWWWWWVUaYUUXYbjzvtohjqrz1gYXTRQQVSSSSSSQQSSSQQNNNNNNKNNNPNNQPNKKNPQPSSNKPVQSWVWeaYZbZd+9/w1/54","gjhjs13+40wtpnljfZUPSNNQNNPQVWWWWWWUWSQPRSVRXXgpumlljknnltfXaaaSaUSSSSSSSSSSSSSSSQQQSPNNPPNNPSWSSVQNWWWWSSWWWSWVVWUYYYYOO+zrvmjd","mnhbXTaagswsomlgaOQWWQWVVWWWWWWWSRaXMNMJMJMOZdnjhhdbdghhbZbbaUUUXXTUaaaUSVWWWVWWWSSSWSQSQQQQSSWWWWSWWWRMQQSVVVQQRTTYYXXMJOtjjhhf","jdYXXXXOOTbnqlaOMMNPWWVWVVWVSQMOTXXXLJIJIGXchlmlkgfbbbdfbYXbZXUXXXaaeVXTUVWWWWWWWWWWWWWWWWWWWWWWWWWWWWQMJJNQQNPQQOXYXXXZMIalcqno","XXXXXUQQWMMLMIIMQSQSWVVWWSNJJILXXXXXIGGLXXcggkaLIdffbZbbcccYYXXXXTMQWWaTVeWWWWWWWWWWWWWWWWWWWWWWVVVWWWWWQSWVVWWWSKIILLILXLMOMOdb","XXXXXRUWWQQNNQVVQMJQWWVQMJIIIIGILLIXLIIGIXYZcTFAALcffZXXaOOYXZbbZYORSWeaVWWWeeWWWWWWVSWWWWSSVVVSQQQQSSSSWWVSVSPNNIJIIMPNJMMNKJML","LILXTRRSVWWWWWSQQQSSQNMJIIIIGGGFFGIZLIGGGIXXXLFAACGIYZZTOMOYYdmjdYXXOJQWUWWWUUUVSSSSQNNPQQNMPQSNMJMPQSNNQSSVSIKQQJMMMSWWSQNJKPNJ","LXXXXOQPPPPNNRRRRRNLILIIGGGILIGGIIFLLGGGLTYXXOFAAAAAFGILXZZZZbljfddbZOLNQSQRROXXTOOOMLMLJJMIIIGGGGGIJJIIKNPQMGINPKPPPNNNNSRRMNML","TYYYXXYTOaaabbZZYXXLGIGGGGGLIIGXGGFGGGLTccYZLGAAAAAAAAGIOZZbbbddggfdbZXXTTTXXXXXXXLGXYXXGGLIGFAAABFFFACCEGIIGGLLMMIIIMOOOTXXTaaY","aaZZZZZZlqqnnnlkhZXLGIIILILXGIIIIIIIXZcZTYXLEAAAAAAAAAFGIXZbfhjjhfddcZYYYYYYXXXXXXXLILOXXXZbTLIGFFFFFFFGILXXLOZZTLIOOaaXXXXXXXOa","YZbZXYbbbjnmmmmjjfbZXLLLILLILIIIIGGGLYOIGFEAAAAAAAAAAAADGOZZZZfhhfdYLIILLXXXYYYYYYYZXOXLTZYYYZZYTLLLGILLXZYZZYXXTLXXXXXXXXXXXYYZ","bbghffhmmlnnnnnmmljgdccZXZXLXLGGGGGFAFGIGFAAAAAAAAAAAAAFGILXYZffdZXXLLILLXXXXXXXXXXLLXXYYXXXXXXYXIILOZfkggjjjjjhdZYYZYZZZbbbddbZ","bddfhhhhhgffffghjjhhgffddbccZZYXLLLIIGGIILXLLLLIIIGGGGILXOObgjlhgfdfkkqqqljgfdddbbbZTZZZZbbbbbbbdagklmmmnpppruuspfbbdddfgggfffbb","gfffffdfdddddbbbbbbbbbZbbZZbbbbcccccccccZYZZZfkkkkkfgkklkqxuurppprprooooooopprqpurrqqqqqoooorrrrrurprruutsssrponjgbZYZbdlnmjjhhg","nmmnmlllljkjjjjjhhhghggggfffddddddddddbbbbddfjloooorsstttssutvvtsstttsurrrrrrrpprrrrrpprrrrsstsstssssssssppnljgdbdbdghjlmmmmllmg"]});
-}));
-</script></body></html>
+            document.head.appendChild(script)
+          }
+          ;(function drawOpeningSphere(surface, atlas) {
+            if (!surface) return
+            const canvas = document.createElement("canvas")
+            const size = Math.min(
+              224,
+              Math.max(32, Math.ceil(0.55 * Math.min(innerWidth, innerHeight))),
+            )
+            canvas.width = canvas.height = size
+            const ctx = canvas.getContext("2d")
+            if (!ctx) return
+            const width = atlas.rows[0].length,
+              height = atlas.rows.length
+            const alphabet =
+              "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+            const palette = Uint8Array.from(atlas.palette.match(/../g), pair =>
+              parseInt(pair, 16),
+            )
+            const texels = new Uint8Array(width * height * 3)
+            let offset = 0
+            for (const row of atlas.rows) {
+              for (const char of row) {
+                const index = 3 * alphabet.indexOf(char)
+                texels[offset++] = palette[index]
+                texels[offset++] = palette[index + 1]
+                texels[offset++] = palette[index + 2]
+              }
+            }
+
+            const params = new URLSearchParams(location.search)
+            const view = (params.get("view") || "").split(",").map(Number)
+            const hasTarget =
+              view.length === 6 &&
+              view.every(Number.isFinite) &&
+              Math.abs(view[0]) <= 85 &&
+              Math.abs(view[1]) <= 180
+            const radians = Math.PI / 180
+            const latitude = (hasTarget ? view[0] : 38.5) * radians
+            const longitude = (hasTarget ? view[1] : -98.5) * radians
+            const sinLat = Math.sin(latitude),
+              cosLat = Math.cos(latitude)
+            // Local east/north/up sun vector. The opening flight begins at sunrise.
+            const now = new Date()
+            const day =
+              (now.getTime() - Date.UTC(now.getUTCFullYear(), 0, 1)) / 86400000
+            const declination =
+              23.44 * radians * Math.sin((2 * Math.PI * (day - 80)) / 365.25)
+            const sun = params.get("sun")
+            const hour = Number(sun)
+            const angle =
+              sun !== null && Number.isFinite(hour) && hour >= 0 && hour <= 24
+                ? ((hour - 12) * 15 + longitude / radians + 112.15) * radians
+                : -Math.acos(
+                    Math.max(
+                      -1,
+                      Math.min(1, -Math.tan(latitude) * Math.tan(declination)),
+                    ),
+                  )
+            const midday = Math.cos(declination) * Math.cos(angle)
+            const lightEast = -Math.cos(declination) * Math.sin(angle)
+            const lightNorth = cosLat * Math.sin(declination) - sinLat * midday
+            const lightUp = sinLat * Math.sin(declination) + cosLat * midday
+
+            const sky = [112, 174, 246]
+            const frame = ctx.createImageData(size, size)
+            const slope =
+              0.55 *
+              Math.tan(20 * radians) *
+              Math.min(1, innerWidth / Math.max(1, innerHeight))
+            const eye = Math.sqrt(1 + 1 / (slope * slope))
+            for (let y = 0; y < size; y++) {
+              const ny = 1 - (2 * (y + 0.5)) / size
+              for (let x = 0; x < size; x++) {
+                const nx = (2 * (x + 0.5)) / size - 1
+                const radius2 = nx * nx + ny * ny
+                if (radius2 >= 1) continue
+                // Intersect the camera ray with the unit sphere. The discriminant
+                // simplifies to 1-r² when the edge of the disk is the tangent ray.
+                const depth =
+                  (eye - Math.sqrt(1 - radius2)) / (1 + slope * slope * radius2)
+                const east = nx * slope * depth,
+                  north = ny * slope * depth,
+                  up = eye - depth
+                const u =
+                  (longitude + Math.atan2(east, up * cosLat - north * sinLat)) /
+                    (2 * Math.PI) +
+                  0.5
+                const v =
+                  Math.asin(
+                    Math.max(-1, Math.min(1, up * sinLat + north * cosLat)),
+                  ) /
+                    Math.PI +
+                  0.5
+                const tx = (u - Math.floor(u)) * width - 0.5
+                const ty = Math.max(0, Math.min(height - 1, v * height - 0.5))
+                const left = Math.floor(tx),
+                  bottom = Math.floor(ty)
+                const a = 3 * (bottom * width + ((left + width) % width))
+                const b = 3 * (bottom * width + ((left + 1) % width))
+                const next = bottom < height - 1 ? width * 3 : 0
+                const fx = tx - left,
+                  fy = ty - bottom
+                const direct =
+                  east * lightEast + north * lightNorth + up * lightUp
+                // Approximate daylight airlight over the dark Blue Marble ocean.
+                // The live atmosphere replaces this broad limb tint on first draw.
+                const day = Math.sqrt(Math.max(0, direct))
+                const light = 0.17 + 0.83 * day
+                const haze = day * (0.45 + 0.25 * (1 - up))
+                const pixel = 4 * (y * size + x)
+                for (let c = 0; c < 3; c++) {
+                  const lo = texels[a + c] * (1 - fx) + texels[b + c] * fx
+                  const hi =
+                    texels[a + next + c] * (1 - fx) + texels[b + next + c] * fx
+                  const surfaceColor = light * (lo * (1 - fy) + hi * fy)
+                  frame.data[pixel + c] =
+                    surfaceColor + haze * (sky[c] - surfaceColor)
+                }
+                frame.data[pixel + 3] = 255
+              }
+            }
+            ctx.putImageData(frame, 0, 0)
+            canvas.style.cssText = "display:block;width:55vmin;height:55vmin"
+            surface.style.cssText +=
+              ";display:grid;place-items:center;background:black"
+            surface.appendChild(canvas)
+            performance.mark("earth-opening-sphere")
+            if (parent !== window && params.get("backdrop") === "1")
+              parent.postMessage(
+                { type: "earth-background-preview" },
+                location.origin,
+              )
+          })(document.getElementById("earth-start"), {
+            palette:
+              "f7f8f8f0f0f0edf0f2eeeff0ebedefe5e7e9bdbfbeb09570858e9786785f7864455a6e84525a59554f33354d634d4228393e26303e302f331b21426d253a32242e1a212c0e1a427a163c6e11356a153254102c590c295b0f27511729250c234c0c21490b1e451220250a1b3f081c4408193c08183a08163708153307143105143306122e06112b06102a04112d050e27050d25020d2c050c23040b2003091f03091c030819030718020617020515040614020614020514020513010314010210",
+            rows: [
+              "BBBBBDEEEEEFDDDDDDBDDBBBBBBBBBDBDBDDDDDBBBBBBBBDBBBBBBBBBBDBBBBBBDDBBBDDDDBDBBBDBBDDDDDDDDDDDDBBDDDDDDBBBBBBBBBBDDDDBDDBDBAAABAB",
+              "FFFFFFFFFGFFFFFFFFFFEEEEDDDBBBDEEDDDDDFFFFEEEBDDBDDBDBDDBBDBDBDDBBBBBDBBDBBBBBBDBBDBBDBBBBBBBBBBBBBBBBBBBDBDDBDDDDDBBBDEDFFGFFFF",
+              "FFFFDBBDDDBBBBBDBDDDDDDEDDEDBBDDDBBDDBDDDFEFFFEEFFEEEEEDDDDDDDDDDBBDBBDBBDDDDDBBBDBBBDDDBDDDDDBBBBBDDCDDCCCCCCCCCCCECEEFGGGGFFFF",
+              "ABDDEFBAAABEEEEEEEEDEDDDDEDEBBBDDFFEDDDBBBBBAAAABBAAABEFEEEDBDBBDBBBDCCCCDCCCCCBBBBBBBBBBBCCCBBBBBBCDCCDDCCCCCCCCCCDEEEFGFAAAAAA",
+              "LLLLXXOIGGFBBAAAAAABAAAAAAABEEDDDFABBBBEDCCFGGIILLLIGGEAAEEEDDDDCDDDDBBBDBCBBBBBBBDBBBCCCCCCCCCCCBBBBBBCCCCCCCCCCDCBBBDEFGIIIIIL",
+              "ZccfklqxxqaOLIIIIIGFGGGGIIIFBABBDFGFEFFEFFIXXYZZXXccccOGGAAAACCDDCBDBEDBCBEEEEEEDDDDDEEFFCECECCCCCBBCCCCCCCCCCCCCCCCDEEEFFIOYZZZ",
+              "Ydnprtsrrsw000xxxkdbcccccccLIILLLXXXLIEEFEIZYZZbdjmnorxyqOLGGFFCCFEEFAAEFFAAAAAACCEEEDCFFAAAACEEEECEEECEECCEEEEEEECCCAAAAFFGOZZb",
+              "mprpppoppptsrsrvsrpqnlnpnprx00xxlfddcOIIFAIZbklopsvwy00z3//4qfdOOaTOLLOTaTLIILIGFEAAAFFFGGLIGAAAAACAAAAAAAAAAAAAAAACCFGILOObfhll",
+              "gghhhmopprrpprswyz1002110011zz1yyywvolfYLGIXZgmtz001123443369/++qq0xq0+++4+mx+xkZOIILTabccffZLLLLLFGGGLIGILIGIIIGILOOTfkkkgfghjj",
+              "jkgfdgghhkmortwzyz598855885555411ywytrojfbOLXbkjjtz1024348985553ss2632365563262104+++0xunmonjlqxqkbfkqqqmmxxxxxxqxxxxnhfbdddfhml",
+              "yvrooonhgdfhmprtwvy234599955853541323ytrlnqkddhbbgdfhjlytrv03885//85458888888888666621z0wrfdbZmtttywwwttvvvvwyzzyssomgfffkls0300",
+              "44300wsojhfdfljjmorvwvyyzwzy132599521yqhlrpptrnjjhggjgdzwyvtroosvz3+9545998888999/9533vlmjdZblzztsstsvvwyyz0010yvrnkghjmot8///55",
+              "998540vsommjlhdfjnnlhghlmotvwz84592wsjTOadddhnpojgaaps1vw0srmhffhfjszwrpt1888slptss1z1wnogbbl01wttpoppopvvwy0ytpolgdlooppzmbjz95",
+              "328850zzyyvspoptyvojjffjlnpswy3211yrlONUXXTTZbddbgjmjrsryspnhdbbdhllhjjjms198rdflrvv13zrkZXbmrvtrponnlljmqoswnjkhgjltrsvrphXXYs/",
+              "o194854950yzz1111wrnmjgfhlostwzzyvtplLJQTXXYbopror+420swspokfgjlnnmnrvwz13yv0ystvvtsyvfYXXcjmoppnjhhhjhjlnmprnljhjrrjjy0ztjXXXYb",
+              "lz5/98952228888820ytpnkfgkmpuvvtrrmmkOMPOXXo//////5883zwrnhfglprwwlv21y2/94phgfdddfovwrbZdjjjlmljhghhllnpprtwwvtrs0mcr1133pTaZZb",
+              "YZdo394859988888841yromgfhlosttrolhjhaRPPXXj/45555885zyvnjglooporwww14211494ndbdddhrz49zrpljghhffgjnnqpsvvwz04420z3jjn10340aOaYZ",
+              "flnr038488888888841ywsnhfjmpvrmjlnnoodSPQRXXp/5888893wvrmhfhllswv551vz9/pfy04vgghjow488yppnffghfgjnrtsvwy02345559/lYat1z22rbXaUd",
+              "o3/1z95388888884310ywtphfjorplhjnrprtlQNQQPOXw998843ztrqnggkkjt8/84931yuyktp1/vhhfjv593yvvpdgnmnnouvz312++//////0hUUap1y5ybYYYUd",
+              "2943888988888841wprrronhgkjljjjnqoooruOKPPPQTZs12221srsonhhnpomv38553waTdovlm99hgqomz9zywvohgmmquy0z294pleinuxkbTRPPPe01ybZbZZZd",
+              "p/3588888885950yvpppnmjgfhjlmnnlnqoosxUKPPQQSaboovpgljtvpnhjpupmo283scOPNPekd34bdvzspz41yvlgmmhgrojjz92vfNPSNOTMNNKNPSs0fYdbfbnh",
+              "d34888888821ztsssspnmmjffgklmmmjloqrs0UKPQQSSSadnnmdhm11vrlhnsyyjy/3kXKKNNPad12hcs510syyvpjlprndhddk139/aNPPNPPNKJKNPQexdZddgdsj",
+              "Zr958888841tmptsspnmjjhffhhhjllllmoppxeKNSSSVWeXdhvyz494zslhqty12mv4fMKJKNPRZr0hby/994wsnhlrpvoo300t389fOKPPPPPNKJKNPPewfZffgnwn",
+              "Zj/58843311vz0vrnlmjhhghjnnnmmnnonmwyxnJNWSWSSVUYbnv59854yols144/mg0ZJKJKPPQUglRQv4y31zrjmrvw0pp88932zofMNPNNNNPKKKKPRZhbZgZhvwn",
+              "bb28481z1zy0zypmloommlhhlnqrsurrsvmo23rJKWSWSQSSSUfsw3888zsjn1559zngTKKKKNPSUcfUPr1ortlhgpyz45po855/1w3pTMNKKNNNKKKKPXYbYbddgghm",
+              "bZo+34410vnroljjpspnmlkgjnqrstuvvwynr1aJNSWWSQQQSVbuy3982rlhlv4589/hMKNNPPPPVacaPe01hhjglt145/yn949899+rZYXNNNNNNNNQYXbdghlobgdd",
+              "bbm158480vrfdfhttpqnmljghmnpnnouv01zjRKSWWWSSQQQSVjv05892skhloz9859mMPQQQQQQSWadRSuznbnhn18559pm/4498834v8bXRPPPRXRUZbpkjtpfhgdb",
+              "dny1/wj998zw0yrsrpqqnmjhgjovrnmorw11aPWWWWWSSSSQSSex08885vjkorz9886uaQVSVWSSWSUkgdwvrdhlmw9853zp93z3z31w1/sYXXUQTXadkwodfnndgffd",
+              "swt0vlj484344vltvvtrppplhhnvvonrst1hRWWWWWWWWWSQSPQi38892ujgnsz4884qaSSSSSSSVSdkpmptlYgojj98848y484392tmmogdaXXXXXTYhabjfjjhtz1t",
+              "/924yoz554582soy11zwvtsplgjppqprrsuOWWWWWWWWWWSSSSSU09584smhlv0t191kaWQSSQVPPSdrvvsjbhpnjb19848w394/qdaaTXagorgXXeWWepyfbbhny/52",
+              "85483v8884210yyz01zyvsssolhjmnnnnmhRWWWWWWWWWWWWWSUgv5//8yphlv1yw3vbSSSWWWVPNParz4zbhrpnmhw/505tz18oUUXXTYajsrjaeWWeZagbZdhhjw35",
+              "8455895511zzwvvwvyz0wssrqnmhkjjgbdcUWWWWWWWWWWWUaflvwywvzvnmt243yrfeWSWWWWSVSNNkw35yywwlmno42z1sw1uaWaTWWUagjaaegmhbbhhbblvttty8",
+              "8588848rtzvyvvtvvwyzysponmlhhhfbbggaVWWWWWWWWWRYnvvsljlnz1y14++/1pcUWWWWWWWWQKKRj1930zphqjfwywynpydeeXTVWWgofajqtnhvz5nbdnvvvs28",
+              "858854rm03842yvwvvwwvtrqonmhkjhgbdhfeWSWWWVWWUYjstvnhlrso39wjimipdaeWWWWWWWQNNNKKg+3ynjlphbjusulmdaaeXXXaWh+lmzs1thtv0ogjrzzty55",
+              "11984zmt35449841zyywtrrponlhjmmmkcaaeWWSSWWaTbusyyrnovztl1xgVSSSRUSSWVWWWWQPSSNKJM+3ohszyhbbUonlhbXaTXXYZadje35stmggfmsrv3+1r088",
+              "55812w32885888434410wtrpmlhhmonnkfUaaUQQRRacn131vnt145982jYSSQQPQQPNNNNPNKNNSPKKJHaznsywzgbRUnjjdbYTXRTcdZZaU89ztmnrow453s0rs598",
+              "48543485888884333410ytrronhgjqqjaSadnhTdlZZn983plz9+8952+fNPNKKJKJJHJJJJJHJKPNKMTaZgpvrrscaNRkhhdZYURSUdsjaTi/9240rw//9240yw3838",
+              "43/53889+8888533451ytponlnhkliUSVeTYdnq01bh493pjs45588zhndJJJHHHHHHHHHHHHHHJJJOMHJMfqpqnnZNKMffddTOQNSUYhxeUr9+135rhz324944489v1",
+              "vprv4991y8888888851vrqnlhjheQQUUVnjhfdUjmf2/44tjt49841sjhfJHHHHHHHHHGHHHHHHHHMTJHHHHOqjjfYNNNRbcZRQSSUXYcnhi058433thtz155323wnrw",
+              "18yv11yno5888988830wspomhfUPPUcTUgmgUagy+/9588zlp5++3251uaHHHHHHHHHHHHJHHHHHJTJHHHHHHgkdTNNNNNNOaNPWWSUUXYdr/49900nl02411z345wjp",
+              "991vosvyy498844331vtrppjTaPKNaqjZbYTTm++8588980np2+++888vcIHHHHHHHHHHHHHHHHHLOJHHHIJMaaTJJKKKKKNSSSWSSSSSUTjj2ww3vf3842434888835",
+              "1yyps53458884110y0yvrpqOOPKJNOZbgcTOb/589988892njv5++988zlaHHHHHHHHHHHHHHHHHOJHHHIOLLJJJHHJJJKNPQWWSSSVSSWUXXbst2pgz355988888898",
+              "z28895488884441yvywsrqaMKKJKPSaUaTUTb1394498884rhlrz1w393tjZKJHHHHHHHHHHGHHHHHHHHLJHJJHHJHJKNKKKNNMSVSWSQSSOXXdwzgs/885588888589",
+              "43588458888885211zvtrcMJKKJJNQWWWWSaYv/91w34888yngglojy/4srqOKJHHHHHJLZLLOaTJHHHHJJJJJHJJJNKJJJJKKPQSSWSPQPOXXajpcy/559yp+88500z",
+              "sw958888888888889410gMJKKKKKNQWSSWWSUf0454139112vmfddhpz4wjwqOMMKJJJXZmkbdfaOHHHKKJJJJJJKKKHHHJJJJKNPNNPNNNXXUTaUUs/5885r099zvsm",
+              "9885888888888895431nRNKKKNNKNPSSQSWWSTfs395588944yphZbbjy8vygNNMbdaTTafUOONKKKKKKMXJJJJJKJHJHHHHHHJKJJJNPNRTOUcZZUd478853z2925z3",
+              "88888888885311ytpnldSKKJNKNKNPQQQQQWWUTXdu4//3pv35wrdbdnr390aNNNOcdagRTQRRRNNRRPPOXJHJJKKKNJJHJHHJJJJJJKNPNPSUgffdat/+5895480389",
+              "8888888888850vspnhfdSNNNNKKNPPPQSWVVWWWTTabgkZby+zpnhdfhnv1yheURPRUURTSSSQYZbbUPQYLJJJJJKKNNNNKKKKJJJJHHJKKKPWSembUah2/588550888",
+              "8855588888541ytrmfdbVNSSPNKNPQSWW6WWWVWWVaTTTXXZjzwrngdjvvy11ucRQSQPRVQQVQRRRRSNNRMJKKJKKKKKNNKJKJJKKKKJKKNNNSSSWZTbdfr+58941988",
+              "59///5444330trpnjdbaRSSQNNNPQSWWWWWWWWWVUaYUUXYbjzvtohjqrz1gYXTRQQVSSSSSSQQSSSQQNNNNNNKNNNPNNQPNKKNPQPSSNKPVQSWVWeaYZbZd+9/w1/54",
+              "gjhjs13+40wtpnljfZUPSNNQNNPQVWWWWWWUWSQPRSVRXXgpumlljknnltfXaaaSaUSSSSSSSSSSSSSSSQQQSPNNPPNNPSWSSVQNWWWWSSWWWSWVVWUYYYYOO+zrvmjd",
+              "mnhbXTaagswsomlgaOQWWQWVVWWWWWWWSRaXMNMJMJMOZdnjhhdbdghhbZbbaUUUXXTUaaaUSVWWWVWWWSSSWSQSQQQQSSWWWWSWWWRMQQSVVVQQRTTYYXXMJOtjjhhf",
+              "jdYXXXXOOTbnqlaOMMNPWWVWVVWVSQMOTXXXLJIJIGXchlmlkgfbbbdfbYXbZXUXXXaaeVXTUVWWWWWWWWWWWWWWWWWWWWWWWWWWWWQMJJNQQNPQQOXYXXXZMIalcqno",
+              "XXXXXUQQWMMLMIIMQSQSWVVWWSNJJILXXXXXIGGLXXcggkaLIdffbZbbcccYYXXXXTMQWWaTVeWWWWWWWWWWWWWWWWWWWWWWVVVWWWWWQSWVVWWWSKIILLILXLMOMOdb",
+              "XXXXXRUWWQQNNQVVQMJQWWVQMJIIIIGILLIXLIIGIXYZcTFAALcffZXXaOOYXZbbZYORSWeaVWWWeeWWWWWWVSWWWWSSVVVSQQQQSSSSWWVSVSPNNIJIIMPNJMMNKJML",
+              "LILXTRRSVWWWWWSQQQSSQNMJIIIIGGGFFGIZLIGGGIXXXLFAACGIYZZTOMOYYdmjdYXXOJQWUWWWUUUVSSSSQNNPQQNMPQSNMJMPQSNNQSSVSIKQQJMMMSWWSQNJKPNJ",
+              "LXXXXOQPPPPNNRRRRRNLILIIGGGILIGGIIFLLGGGLTYXXOFAAAAAFGILXZZZZbljfddbZOLNQSQRROXXTOOOMLMLJJMIIIGGGGGIJJIIKNPQMGINPKPPPNNNNSRRMNML",
+              "TYYYXXYTOaaabbZZYXXLGIGGGGGLIIGXGGFGGGLTccYZLGAAAAAAAAGIOZZbbbddggfdbZXXTTTXXXXXXXLGXYXXGGLIGFAAABFFFACCEGIIGGLLMMIIIMOOOTXXTaaY",
+              "aaZZZZZZlqqnnnlkhZXLGIIILILXGIIIIIIIXZcZTYXLEAAAAAAAAAFGIXZbfhjjhfddcZYYYYYYXXXXXXXLILOXXXZbTLIGFFFFFFFGILXXLOZZTLIOOaaXXXXXXXOa",
+              "YZbZXYbbbjnmmmmjjfbZXLLLILLILIIIIGGGLYOIGFEAAAAAAAAAAAADGOZZZZfhhfdYLIILLXXXYYYYYYYZXOXLTZYYYZZYTLLLGILLXZYZZYXXTLXXXXXXXXXXXYYZ",
+              "bbghffhmmlnnnnnmmljgdccZXZXLXLGGGGGFAFGIGFAAAAAAAAAAAAAFGILXYZffdZXXLLILLXXXXXXXXXXLLXXYYXXXXXXYXIILOZfkggjjjjjhdZYYZYZZZbbbddbZ",
+              "bddfhhhhhgffffghjjhhgffddbccZZYXLLLIIGGIILXLLLLIIIGGGGILXOObgjlhgfdfkkqqqljgfdddbbbZTZZZZbbbbbbbdagklmmmnpppruuspfbbdddfgggfffbb",
+              "gfffffdfdddddbbbbbbbbbZbbZZbbbbcccccccccZYZZZfkkkkkfgkklkqxuurppprprooooooopprqpurrqqqqqoooorrrrrurprruutsssrponjgbZYZbdlnmjjhhg",
+              "nmmnmlllljkjjjjjhhhghggggfffddddddddddbbbbddfjloooorsstttssutvvtsstttsurrrrrrrpprrrrrpprrrrsstsstssssssssppnljgdbdbdghjlmmmmllmg",
+            ],
+          })
+        }),
+      )
+    </script>
+  </body>
+</html>

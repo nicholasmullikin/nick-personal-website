@@ -37,7 +37,7 @@ export function EarthBackgroundRoot({
   const fullWindow = /^\/blog\/earth\/?$/.test(pathname)
   const active = !fullWindow && !/^\/thumbgen\/?$/.test(pathname)
   const frame = useRef<HTMLIFrameElement>(null)
-  const failed = useRef(false)
+  const [failed, setFailed] = useState(false)
   const launchButton = useRef<HTMLButtonElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const [exploring, setExploring] = useState(false)
@@ -101,9 +101,7 @@ export function EarthBackgroundRoot({
   }, [exploring, closeExplore, ready])
   useEffect(() => {
     const device = navigator as DeviceNavigator
-    const media = matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    )
+    const media = matchMedia("(prefers-reduced-motion: reduce)")
     const update = () =>
       setAllowed(
         !media.matches &&
@@ -128,13 +126,13 @@ export function EarthBackgroundRoot({
   }, [])
   useEffect(() => {
     if (!active || !canRender) {
-      failed.current = false
+      setFailed(false)
       setMounted(false)
       setPreviewReady(false)
       setReady(false)
       return
     }
-    if (((!enabled || mediaVisible) && !exploring) || mounted || failed.current) return
+    if (((!enabled || mediaVisible) && !exploring) || mounted || failed) return
     if (exploring) {
       setMounted(true)
       return
@@ -160,7 +158,21 @@ export function EarthBackgroundRoot({
       if (idle) cancelIdleCallback(idle)
       document.removeEventListener("visibilitychange", defer)
     }
-  }, [active, canRender, enabled, mounted, exploring, mediaVisible])
+  }, [active, canRender, enabled, mounted, exploring, mediaVisible, failed])
+
+  const failStartup = useCallback(() => {
+    setFailed(true)
+    setPreviewReady(false)
+    setReady(false)
+    setMounted(false)
+  }, [])
+  useEffect(() => {
+    // If the iframe document fails, no renderer exists to send a failure message.
+    if (!exploring || !mounted || ready) return
+    const timeout = window.setTimeout(failStartup, 20_000)
+    return () => clearTimeout(timeout)
+  }, [exploring, mounted, ready, failStartup])
+
   useEffect(() => {
     if (!active || !canRender) return
     let timer = 0,
@@ -195,12 +207,7 @@ export function EarthBackgroundRoot({
       if (event.data?.type === "earth-background-exit") closeExplore()
       if (event.data?.type === "earth-background-focus-controls")
         closeButton.current?.focus({ preventScroll: true })
-      if (event.data?.type === "earth-background-failed") {
-        failed.current = true
-        setPreviewReady(false)
-        setReady(false)
-        setMounted(false)
-      }
+      if (event.data?.type === "earth-background-failed") failStartup()
     }
     const scroll = () => {
       scrolling = true
@@ -232,7 +239,10 @@ export function EarthBackgroundRoot({
       for (const element of document.querySelectorAll(
         "main canvas, main iframe, main video",
       )) {
-        if (!observed.has(element) && !element.closest('[aria-hidden="true"]')) {
+        if (
+          !observed.has(element) &&
+          !element.closest('[aria-hidden="true"]')
+        ) {
           observed.add(element)
           observer.observe(element)
         }
@@ -257,7 +267,17 @@ export function EarthBackgroundRoot({
       document.removeEventListener("visibilitychange", send)
       document.removeEventListener("fullscreenchange", send)
     }
-  }, [active, canRender, mounted, enabled, rotating, pathname, exploring, closeExplore])
+  }, [
+    active,
+    canRender,
+    mounted,
+    enabled,
+    rotating,
+    pathname,
+    exploring,
+    closeExplore,
+    failStartup,
+  ])
   const toggleRotation = () => {
     setRotating(!rotating)
     try {
@@ -276,7 +296,13 @@ export function EarthBackgroundRoot({
   }
   return (
     <MotionContext.Provider
-      value={{ allowed: allowed === true, enabled, toggle, rotating, toggleRotation }}
+      value={{
+        allowed: allowed === true,
+        enabled,
+        toggle,
+        rotating,
+        toggleRotation,
+      }}
     >
       <Root $fullWindow={fullWindow}>
         {active && (
@@ -289,7 +315,8 @@ export function EarthBackgroundRoot({
             data-earth-background
             data-earth-article={pathname.startsWith("/blog/")}
             data-earth-starting={
-              !ready && !failed.current &&
+              !ready &&
+              !failed &&
               (exploring || (enabled && !mediaVisible && allowed !== false))
             }
             data-earth-preview={previewReady || undefined}
@@ -310,7 +337,7 @@ export function EarthBackgroundRoot({
             {exploring && (
               <>
                 <ExploreHint>
-                  {failed.current
+                  {failed
                     ? "3D Earth is unavailable in this browser."
                     : ready
                       ? "Drag to rotate · Scroll or pinch to zoom · Esc to return"
@@ -357,7 +384,10 @@ export function EarthBackgroundRoot({
           <ExploreLauncher
             ref={launchButton}
             type="button"
-            onClick={() => setExploring(true)}
+            onClick={() => {
+              setFailed(false)
+              setExploring(true)
+            }}
             aria-haspopup="dialog"
           >
             Explore Earth
@@ -369,7 +399,8 @@ export function EarthBackgroundRoot({
 }
 
 export default function EarthBackground() {
-  const { allowed, enabled, toggle, rotating, toggleRotation } = useContext(MotionContext)
+  const { allowed, enabled, toggle, rotating, toggleRotation } =
+    useContext(MotionContext)
   return (
     <Controls>
       <a href="/earth-background/credits.html">Earth imagery</a>
@@ -378,7 +409,11 @@ export default function EarthBackground() {
           <button type="button" onClick={toggle}>
             {enabled ? "Pause Earth background" : "Animate Earth background"}
           </button>
-          <button type="button" aria-pressed={rotating} onClick={toggleRotation}>
+          <button
+            type="button"
+            aria-pressed={rotating}
+            onClick={toggleRotation}
+          >
             Rotate Earth · {rotating ? "On" : "Off"}
           </button>
         </>

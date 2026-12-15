@@ -16,6 +16,25 @@ export type Bounds = { x: Range_; y: Range_; z: Range_ }
 export type Rotation = [number, number, number]
 export const NO_ROTATION: Rotation = [0, 0, 0]
 
+// Keep one stable buffer and Drei loader URL per scene across Gatsby navigation.
+const scenes = new Map<string, Promise<ArrayBuffer>>()
+
+export function loadSceneBuffer(url: string) {
+  const existing = scenes.get(url)
+  if (existing) return existing
+  const pending = fetch(url)
+    .then(response => {
+      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
+      return response.arrayBuffer()
+    })
+    .catch(error => {
+      scenes.delete(url)
+      throw error
+    })
+  scenes.set(url, pending)
+  return pending
+}
+
 const splatUrls = new WeakMap<ArrayBuffer, string>()
 
 export const rotationRadians = (r: Rotation): Rotation =>

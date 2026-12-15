@@ -255,7 +255,27 @@ const pwaPlugins = [
       },
     },
   },
-  "gatsby-plugin-offline",
+  {
+    resolve: "gatsby-plugin-offline",
+    options: {
+      workboxConfig: {
+        // Workbox only caches cross-origin requests when the pattern matches
+        // from the start of the URL. Leave remote tiles to the renderer.
+        runtimeCaching: [
+          { urlPattern: /(\.js$|\.css$|static\/)/, handler: "CacheFirst" },
+          {
+            urlPattern: /\/page-data\/.*\.json/,
+            handler: "StaleWhileRevalidate",
+          },
+          {
+            urlPattern:
+              /\.(png|jpg|jpeg|webp|avif|svg|gif|tiff|woff|woff2|json)$/,
+            handler: "StaleWhileRevalidate",
+          },
+        ],
+      },
+    },
+  },
 ]
 
 module.exports = {
@@ -268,7 +288,9 @@ module.exports = {
     )
     app.use(
       "/harp",
-      require("./scripts/earth-develop-middleware.cjs").createEarthDevelopMiddleware(__dirname + "/static/harp"),
+      require("./scripts/earth-develop-middleware.cjs").createEarthDevelopMiddleware(
+        __dirname + "/static/harp",
+      ),
     )
   },
   graphqlTypegen: { generateOnBuild: true },

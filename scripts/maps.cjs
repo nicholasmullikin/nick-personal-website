@@ -42,15 +42,25 @@ const workflows = {
   unit: [
     [
       process.execPath,
-      ["--test", ...require("node:fs").readdirSync(__dirname)
-        .filter(name => /^test-.*\.cjs$/.test(name))
-        .sort().map(name => path.join(__dirname, name))],
+      [
+        "--test",
+        ...require("node:fs")
+          .readdirSync(__dirname)
+          .filter(name => /^test-.*\.cjs$/.test(name))
+          .sort()
+          .map(name => path.join(__dirname, name)),
+      ],
     ],
+    [process.execPath, ["scripts/test-maps.cjs"], sourceRoot],
   ],
   smoke: [
     [process.execPath, ["scripts/check-site-smoke.cjs"]],
-    [process.execPath, ["scripts/check-earth-terrain-retreat.cjs"], root,
-      { EARTH_TEST_FIXTURE_ONLY: "1", EARTH_TEST_DISPLAY: "960x640x1" }],
+    [
+      process.execPath,
+      ["scripts/check-earth-terrain-retreat.cjs"],
+      root,
+      { EARTH_TEST_FIXTURE_ONLY: "1", EARTH_TEST_DISPLAY: "960x640x1" },
+    ],
   ],
   browser: [
     "check-earth-dynamics",

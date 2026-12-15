@@ -14,6 +14,7 @@ import {
   CroppedSplat,
   computeExtent,
   countSplats,
+  loadSceneBuffer,
 } from "~/src/components/splatCrop"
 
 // Local-only authoring tool. Loads the full-fidelity, uncommitted
@@ -25,23 +26,6 @@ import {
 // lands inside the region you care about. Not linked from the site; noindex.
 
 const FULL_SPLAT_URL = "/__local/scene-full.splat"
-let sceneBufferPromise: Promise<ArrayBuffer> | null = null
-
-const loadSceneBuffer = () => {
-  if (!sceneBufferPromise) {
-    sceneBufferPromise = fetch(FULL_SPLAT_URL)
-      .then(r => {
-        if (!r.ok) throw new Error(`${FULL_SPLAT_URL}: HTTP ${r.status}`)
-        return r.arrayBuffer()
-      })
-      .catch(error => {
-        sceneBufferPromise = null
-        throw error
-      })
-  }
-  return sceneBufferPromise
-}
-
 const CropPicker = () => {
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null)
   // Camera framing, taken from the unrotated extent so rotating doesn't move
@@ -63,7 +47,7 @@ const CropPicker = () => {
 
   useEffect(() => {
     let cancelled = false
-    loadSceneBuffer()
+    loadSceneBuffer(FULL_SPLAT_URL)
       .then(buf => {
         if (!cancelled) setBuffer(buf)
       })

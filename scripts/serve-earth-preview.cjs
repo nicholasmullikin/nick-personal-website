@@ -10,12 +10,16 @@ function createPreview({
   const root = path.resolve(assets),
     upstream = new URL(backend)
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, "http://localhost")
-    if (url.pathname.startsWith("/harp/")) {
-      const file = path.resolve(
-        root,
-        "." + decodeURIComponent(url.pathname.slice(5)),
-      )
+    let file
+    try {
+      const { pathname } = new URL(req.url, "http://localhost")
+      if (pathname.startsWith("/harp/"))
+        file = path.resolve(root, "." + decodeURIComponent(pathname.slice(5)))
+    } catch {
+      res.writeHead(400).end()
+      return
+    }
+    if (file) {
       if (!file.startsWith(root + path.sep)) {
         res.writeHead(403).end()
         return
@@ -33,9 +37,12 @@ function createPreview({
               ".webp": "image/webp",
               ".jpg": "image/jpeg",
             }[path.extname(file)] || "application/octet-stream",
-          "Cache-Control": /(?:^|\/)(?:[0-9]+|earth-[a-z0-9-]+|earth-background\.bundle|rendering_globe-atmosphere_bundle)\.[a-f0-9]{12}\.js$/.test(file)
-            ? "public, max-age=31536000, immutable"
-            : "no-store",
+          "Cache-Control":
+            /(?:^|\/)(?:[0-9]+|earth-[a-z0-9-]+|earth-background\.bundle|rendering_globe-atmosphere_bundle)\.[a-f0-9]{12}\.js$/.test(
+              file,
+            )
+              ? "public, max-age=31536000, immutable"
+              : "no-store",
         })
         res.end(body)
       } catch {

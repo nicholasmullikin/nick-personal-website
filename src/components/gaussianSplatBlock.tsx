@@ -13,6 +13,7 @@ import {
   CroppedSplat,
   computeExtent,
   countSplats,
+  loadSceneBuffer,
 } from "./splatCrop"
 
 const POINT_CLOUD_URL = "/blog/gaussian/points.ply"
@@ -87,11 +88,7 @@ const SplatViewer = () => {
 
   useEffect(() => {
     let cancelled = false
-    fetch(SPLAT_URL)
-      .then(r => {
-        if (!r.ok) throw new Error(`${SPLAT_URL}: HTTP ${r.status}`)
-        return r.arrayBuffer()
-      })
+    loadSceneBuffer(SPLAT_URL)
       .then(buf => {
         if (cancelled) return
         const ext = computeExtent(buf)

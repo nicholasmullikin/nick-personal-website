@@ -42,3 +42,6 @@ src/gatsby-types.d.ts
 # Full-fidelity local cropping canvas (95 MB); regenerate with
 # scripts/ply_to_splat.py Model.ply scene-full.splat --recenter
 local-data/scene-full.splat
+
+# Browser network captures can contain credentials
+*.har

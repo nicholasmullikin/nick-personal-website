@@ -11,7 +11,8 @@ test("asset import rejects corruption without replacing the served renderer, the
     target = path.join(root, "served")
   try {
     const files = {
-      "rendering_globe-atmosphere.html": "<html></html>",
+      "rendering_globe-atmosphere.html":
+        '<script src="rendering_globe-atmosphere_bundle.js"></script>',
       "rendering_globe-atmosphere_bundle.js":
         'const token = new URLSearchParams(location.search).get("mapbox_token");',
       "decoder.bundle.js": "/* worker */",
@@ -50,8 +51,14 @@ test("asset import rejects corruption without replacing the served renderer, the
     await fs.writeFile(path.join(target, "sentinel"), "working")
     await fs.rm(path.join(source, "resources/earth/opening-surface.json"))
     await assert.rejects(importEarth(source, target), /opening-surface\.json/)
-    assert.equal(await fs.readFile(path.join(target, "sentinel"), "utf8"), "working")
-    await fs.writeFile(path.join(source, "resources/earth/opening-surface.json"), files["resources/earth/opening-surface.json"])
+    assert.equal(
+      await fs.readFile(path.join(target, "sentinel"), "utf8"),
+      "working",
+    )
+    await fs.writeFile(
+      path.join(source, "resources/earth/opening-surface.json"),
+      files["resources/earth/opening-surface.json"],
+    )
     await fs.writeFile(path.join(source, "decoder.bundle.js"), "corrupted")
     await assert.rejects(importEarth(source, target), /checksum/)
     assert.equal(
@@ -62,29 +69,84 @@ test("asset import rejects corruption without replacing the served renderer, the
       path.join(source, "decoder.bundle.js"),
       files["decoder.bundle.js"],
     )
+    const page = "rendering_globe-atmosphere.html"
+    for (const [document, error] of [
+      ["<html></html>", /exactly one Earth entry/],
+      [files[page].repeat(2), /exactly one Earth entry/],
+      [
+        '<script src="earth-shared.123456abcdef.js"></script>' + files[page],
+        /Missing Earth script/,
+      ],
+    ]) {
+      await fs.writeFile(path.join(source, page), document)
+      manifest.assets[page] = crypto
+        .createHash("sha256")
+        .update(document)
+        .digest("hex")
+      await fs.writeFile(
+        path.join(source, "earth-build.json"),
+        JSON.stringify(manifest),
+      )
+      await assert.rejects(importEarth(source, target), error)
+      assert.equal(
+        await fs.readFile(path.join(target, "sentinel"), "utf8"),
+        "working",
+      )
+    }
+    await fs.writeFile(path.join(source, page), files[page])
+    manifest.assets[page] = crypto
+      .createHash("sha256")
+      .update(files[page])
+      .digest("hex")
+    await fs.writeFile(
+      path.join(source, "earth-build.json"),
+      JSON.stringify(manifest),
+    )
     await importEarth(source, target)
     await verify(target)
-    const publicRoot = path.join(root, "public"), publicEarth = path.join(publicRoot, "harp")
+    const publicRoot = path.join(root, "public"),
+      publicEarth = path.join(publicRoot, "harp")
     await fs.mkdir(publicEarth, { recursive: true })
     await fs.writeFile(path.join(publicRoot, "unrelated"), "preserved")
     await fs.writeFile(path.join(publicEarth, "obsolete"), "old generated file")
     await mirrorEarth(target, publicEarth)
     await verify(publicEarth)
-    assert.equal(await fs.readFile(path.join(publicRoot, "unrelated"), "utf8"), "preserved")
-    await assert.rejects(fs.stat(path.join(publicEarth, "obsolete")), e => e.code === "ENOENT")
+    assert.equal(
+      await fs.readFile(path.join(publicRoot, "unrelated"), "utf8"),
+      "preserved",
+    )
+    await assert.rejects(
+      fs.stat(path.join(publicEarth, "obsolete")),
+      e => e.code === "ENOENT",
+    )
     const hashed = "rendering_globe-atmosphere_bundle.123456abcdef.js"
     const alias = "rendering_globe-atmosphere_bundle.js"
     const html = `<script defer src="${hashed}"></script>`
     await fs.writeFile(path.join(source, hashed), files[alias])
-    await fs.writeFile(path.join(source, "rendering_globe-atmosphere.html"), html)
+    await fs.writeFile(
+      path.join(source, "rendering_globe-atmosphere.html"),
+      html,
+    )
     manifest.assets[hashed] = manifest.assets[alias]
-    manifest.assets["rendering_globe-atmosphere.html"] = crypto.createHash("sha256").update(html).digest("hex")
-    await fs.writeFile(path.join(source, "earth-build.json"), JSON.stringify(manifest))
+    manifest.assets["rendering_globe-atmosphere.html"] = crypto
+      .createHash("sha256")
+      .update(html)
+      .digest("hex")
+    await fs.writeFile(
+      path.join(source, "earth-build.json"),
+      JSON.stringify(manifest),
+    )
     await verify(source)
     const changed = "/* different interactive entry */"
     await fs.writeFile(path.join(source, hashed), changed)
-    manifest.assets[hashed] = crypto.createHash("sha256").update(changed).digest("hex")
-    await fs.writeFile(path.join(source, "earth-build.json"), JSON.stringify(manifest))
+    manifest.assets[hashed] = crypto
+      .createHash("sha256")
+      .update(changed)
+      .digest("hex")
+    await fs.writeFile(
+      path.join(source, "earth-build.json"),
+      JSON.stringify(manifest),
+    )
     await assert.rejects(verify(source), /Mismatched versioned Earth entry/)
     await fs.writeFile(path.join(source, hashed), files[alias])
     manifest.assets[hashed] = manifest.assets[alias]
