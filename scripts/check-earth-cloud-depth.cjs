@@ -84,6 +84,8 @@ async function main() {
     await installProbe(page)
     const url = new URL("/harp/rendering_globe-atmosphere.html", previewURL)
     url.searchParams.set("mapbox_token", await mapboxToken())
+    // The opening orbit uses coverage alone and never accumulates volume history.
+    url.searchParams.set("view", "49.95,-123.04,1650,85000,0,330")
     await page.goto(url.href)
     await page.waitForFunction(
       () =>

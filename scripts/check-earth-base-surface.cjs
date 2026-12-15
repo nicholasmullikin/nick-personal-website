@@ -27,6 +27,11 @@ async function check(browser, token) {
     await installProbe(page)
     const url = new URL("/harp/rendering_globe-atmosphere.html", previewURL)
     if (token) url.searchParams.set("mapbox_token", token)
+    // Hold the starting tier until the test moves the camera.
+    url.searchParams.set(
+      "view",
+      `36.1,-112.15,0,${token ? 12000 : 4500000},20,0`,
+    )
     await page.goto(url.href, { waitUntil: "domcontentloaded" })
     await page.waitForFunction(() => window.probe?.map?.earth)
     const width = async expected =>
@@ -69,12 +74,12 @@ async function check(browser, token) {
       await width(1024)
       release()
       await width(4096)
-      await pose(90000)
+      await pose(12000)
       await page.waitForTimeout(500)
       await pose(4500000)
       await width(4096)
       assert.equal(urls.filter(u => u.endsWith("/surface.webp")).length, 1)
-      await pose(90000)
+      await pose(12000)
       await width(1024)
     } else {
       await width(4096)

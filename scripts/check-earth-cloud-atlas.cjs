@@ -129,6 +129,8 @@ async function main() {
         const errors = browserErrors(fallback)
         let pngRequests = 0
         await installProbe(fallback)
+        // WebGL 2 generates noise in a worker before trying the raster atlas.
+        await fallback.route("**/earth-noise.*.js", route => route.abort())
         await fallback.route("**/cloud-noise.webp", route =>
           failure === "network"
             ? route.abort()
