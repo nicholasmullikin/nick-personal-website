@@ -6,7 +6,7 @@ const {
   installProbe,
   reportFailure,
 } = require("./lib/earth-browser.cjs")
-const pack = "/terrain-packs/usgs-3dep-v1/manifest.json"
+const pack = "/harp/resources/earth/terrain-packs/usgs-3dep-v1/manifest.json"
 const olympic = "47.802,-123.67,1650,1000,72,90"
 const coast = "34.40632,-119.8447,10,260,72,320"
 

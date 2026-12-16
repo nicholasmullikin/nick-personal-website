@@ -29,8 +29,8 @@ test("hosted audit catches corrupt bytes, MIME errors and broken byte ranges", a
       "harp/earth-background.html": Buffer.from(
         '<script src="earth.js"></script>',
       ),
-      "earth-data/mapped-buildings/0-3.pmtiles": tile,
-      "earth-data/street-lamps.pmtiles": tile,
+      "harp/resources/earth/earth-data/mapped-buildings/0-3.pmtiles": tile,
+      "harp/resources/earth/earth-data/street-lamps.pmtiles": tile,
     }
     for (const [name, data] of Object.entries(files)) {
       const file = path.join(root, name)
@@ -116,7 +116,7 @@ test("hosted audit catches corrupt bytes, MIME errors and broken byte ranges", a
     })
     const base = `http://127.0.0.1:${server.address().port}`
     assert.deepEqual(await checkHostedAssets(base, { staticRoot: root }), {
-      assets: 4,
+      assets: 6,
       ranges: 9,
     })
     for (const [kind, message] of [

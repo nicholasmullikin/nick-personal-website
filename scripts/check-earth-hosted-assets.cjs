@@ -7,8 +7,8 @@ const fs = require("node:fs/promises")
 const path = require("node:path")
 
 const samples = [
-  "earth-data/mapped-buildings/0-3.pmtiles",
-  "earth-data/street-lamps.pmtiles",
+  "harp/resources/earth/earth-data/mapped-buildings/0-3.pmtiles",
+  "harp/resources/earth/earth-data/street-lamps.pmtiles",
 ]
 const wasm = "resources/earth/laz-perf.wasm"
 const digest = bytes => crypto.createHash("sha256").update(bytes).digest("hex")

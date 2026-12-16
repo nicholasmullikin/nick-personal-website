@@ -181,7 +181,7 @@ async function check(browser, backdrop) {
     }, elapsed)
     const surface =
       backdrop &&
-      page.waitForRequest("**/earth-background/surface-2k.webp*", {
+      page.waitForRequest("**/resources/earth/background/surface-2k.webp*", {
         timeout: 8000,
       })
     rendererGate.resolve()
@@ -240,7 +240,7 @@ async function check(browser, backdrop) {
     assert.equal(count("earth-map."), 1)
     assert.equal(count("earth-detail."), 1)
     const surfaces = files.filter(name =>
-      name.startsWith("/earth-background/surface"),
+      name.startsWith("/harp/resources/earth/background/surface"),
     )
     assert.ok(surfaces.length > 0)
     assert.equal(new Set(surfaces).size, surfaces.length, "reuse loaded tiers")

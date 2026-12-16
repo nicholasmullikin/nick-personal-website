@@ -13,55 +13,32 @@ jobs:
   build:
     # Playwright 1.60 ships Chromium dependencies for Ubuntu 24.04.
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: site
     steps:
       - uses: actions/checkout@v4
         with:
-          path: site
           persist-credentials: false
       - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: site/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version-file: site/.nvmrc
+          node-version-file: .nvmrc
           cache: pnpm
-          cache-dependency-path: site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Verify committed Earth assets
-        id: earth
-        run: |
-          node scripts/import-earth.cjs --verify
-          node -e 'const {sourceRevision:r}=require("./static/harp/earth-build.json"); if (!/^[0-9a-f]{40}$/.test(r)) throw Error("Expected a full renderer commit"); console.log("revision="+r)' >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          repository: nicholasmullikin/xyz-threejs
-          ref: ${{ steps.earth.outputs.revision }}
-          path: xyz-threejs
-          persist-credentials: false
-      - name: Install locked renderer dependencies
-        working-directory: xyz-threejs
-        run: node .yarn/releases/yarn-4.9.2.cjs install --immutable
-      - name: Reproduce the shipped Earth renderer
-        run: node scripts/verify-earth-source.cjs
       - run: pnpm build
       - run: pnpm typecheck:maps
       - run: pnpm lint
-      - name: Test the site and its pinned mapping packages
+      - name: Test the site and Earth import
         run: pnpm test:maps
       - name: Test scene exports
         run: |
           python3 -m pip install numpy
           python3 scripts/test-ply-to-splat.py
-      - name: Test the built site and terrain handoff without live map credentials
+      - name: Test the built site and Earth startup without live map credentials
         run: |
           pnpm exec playwright install --with-deps chromium
           python3 -m http.server 8011 --bind 127.0.0.1 --directory public &
           trap 'kill $!' EXIT
           curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8011/ -o /dev/null
-          HARP_SOURCE_ROOT=/nonexistent pnpm test:maps:smoke
+          pnpm test:maps:smoke
 
   release:
     needs: build

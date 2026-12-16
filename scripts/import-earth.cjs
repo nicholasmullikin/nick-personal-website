@@ -24,6 +24,21 @@ async function verify(directory) {
     "resources/earth-theme.json",
     "resources/earth/opening-surface.json",
     "resources/earth/opening-preview.js",
+    "resources/earth/embed.js",
+    "resources/earth/embed.d.ts",
+    "resources/earth/earth-data/usgs-ept/index.json",
+    "resources/earth/earth-data/mapped-buildings/index.json",
+    "resources/earth/earth-data/street-lamps.pmtiles",
+    "resources/earth/earth-data/luxembourg-2020/tileset.json",
+    "resources/earth/terrain-packs/usgs-3dep-v1/manifest.json",
+    "resources/earth/background/surface.webp",
+    "resources/earth/background/surface-2k.webp",
+    "resources/earth/background/surface-medium.webp",
+    "resources/earth/background/surface-relief.webp",
+    "resources/earth/background/ocean-mask.webp",
+    "resources/earth/background/ocean-clearance.bin",
+    "resources/earth/background/lights.webp",
+    "resources/earth/background/credits.html",
     "resources/earth/night-lights.jpg",
     "resources/earth/clouds.jpg",
     "resources/earth/cloud-noise.webp",
@@ -320,7 +335,7 @@ if (require.main === module) {
         path.resolve(
           process.argv[2] ||
             process.env.HARP_SRC ||
-            "../xyz-threejs/dist/earth",
+            "../photoreal-map/dist/earth",
         ),
         destination,
       )

@@ -81,7 +81,9 @@ async function main() {
       assert.equal(await page.locator(selector + " img").count(), 0)
       assert.ok(
         !requests.some(url =>
-          /earth-background\/(flight|poster|pacific).*\.webp/.test(url),
+          /resources\/earth\/background\/(flight|poster|pacific).*\.webp/.test(
+            url,
+          ),
         ),
       )
       const supportsGL = await page.evaluate(() => {

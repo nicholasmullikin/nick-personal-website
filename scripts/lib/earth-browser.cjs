@@ -41,36 +41,6 @@ function browserErrors(page) {
   })
   return errors
 }
-async function settleImagery(page) {
-  const frame = await page.evaluate(() => {
-    const map = window.probe.map
-    map.update()
-    return map.frameNumber
-  })
-  await page.waitForFunction(
-    previous => window.probe.map.frameNumber > previous,
-    frame,
-    { polling: 100, timeout: 10000 },
-  )
-  await page.waitForFunction(
-    () => {
-      const map = window.probe.map,
-        stats = map.earth.stats
-      const terrain = map.visibleTileSet.dataSourceTileList.find(
-        e => e.dataSource.name === "terrain",
-      )
-      return (
-        stats.cache > 0 &&
-        stats.pending === 0 &&
-        stats.fading === 0 &&
-        terrain?.allVisibleTileLoaded
-      )
-    },
-    null,
-    { polling: 100, timeout: 90000 },
-  )
-}
-
 async function openControls(page, name) {
   const button = page.getByRole("button", { name, exact: true })
   if ((await button.getAttribute("aria-expanded")) !== "true")
@@ -84,5 +54,4 @@ module.exports = {
   reportFailure,
   installProbe,
   browserErrors,
-  settleImagery,
 }

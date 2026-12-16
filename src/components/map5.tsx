@@ -1,7 +1,6 @@
 import React from "react"
 import surface from "../../static/harp/resources/earth/opening-surface.json"
-
-const TOKEN = process.env.GATSBY_MAPBOX_TOKEN ?? ""
+import { earthDemoUrl as exampleUrl } from "../../static/harp/resources/earth/embed"
 
 declare global {
   interface Window {
@@ -39,82 +38,22 @@ export function EarthOpening() {
   )
 }
 
-export function earthDemoUrl(search = "", fullWindow = false) {
-  const shared = new URLSearchParams(search)
-  const params = new URLSearchParams()
-  if (TOKEN) params.set("mapbox_token", TOKEN)
-  const pack =
-    shared.get("terrain_pack") || process.env.GATSBY_EARTH_TERRAIN_PACK
-  if (pack) params.set("terrain_pack", pack)
-  if (shared.get("terrain") === "mapterhorn")
-    params.set("terrain", "mapterhorn")
-  const textureCache = shared.get("texture_cache")
-  if (textureCache && ["bc7", "etc2", "auto"].includes(textureCache))
-    params.set("texture_cache", textureCache)
-  const cloud = shared.get("cloud")
-  if (cloud && /^(off|[0-9]|10)$/.test(cloud)) params.set("cloud", cloud)
-  const glint = shared.get("glint")
-  if (glint === "slopes" || glint === "ggx") params.set("glint", glint)
-  const reflection = shared.get("reflection")
-  if (
-    reflection &&
-    [
-      "auto",
-      "baseline",
-      "shared",
-      "waves",
-      "clouds",
-      "planar",
-      "coastal",
-      "mask",
-    ].includes(reflection)
+export function earthDemoUrl(
+  search = "",
+  fullWindow = false,
+  backdrop = false,
+) {
+  return (
+    "/harp/" +
+    exampleUrl({
+      search,
+      fullWindow,
+      backdrop,
+      mapboxToken: process.env.GATSBY_MAPBOX_TOKEN,
+      terrainPack: process.env.GATSBY_EARTH_TERRAIN_PACK,
+      googleMapsKey: process.env.GATSBY_GOOGLE_MAPS_API_KEY,
+    })
   )
-    params.set("reflection", reflection)
-  else if (fullWindow) params.set("reflection", "auto")
-  const wind = shared.get("wind")
-  if (wind && ["calm", "breezy", "rough"].includes(wind))
-    params.set("wind", wind)
-  const imagery = shared.get("imagery")
-  if (
-    imagery &&
-    [
-      "worldcover",
-      "swissimage",
-      "sentinel2",
-      "sentinel2-spring",
-      "berlin",
-      "naip",
-    ].includes(imagery)
-  )
-    params.set("imagery", imagery)
-  if (shared.get("nightImagery") === "local")
-    params.set("nightImagery", "local")
-  if (shared.get("nightDetail") === "city") params.set("nightDetail", "city")
-  if (shared.get("layer") === "relief") params.set("layer", "relief")
-  const sun = shared.get("sun")
-  if (
-    sun &&
-    Number.isFinite(Number(sun)) &&
-    Number(sun) >= 0 &&
-    Number(sun) <= 24
-  )
-    params.set("sun", sun)
-  if (shared.get("water") === "0") params.set("water", "0")
-  for (const layer of [
-    "lamps",
-    "lidar",
-    "survey",
-    "roofs",
-    "canopy",
-    "shadows",
-  ]) {
-    if (shared.get(layer) === "1") params.set(layer, "1")
-  }
-  const view = shared.get("view")
-  if (view) params.set("view", view)
-  if (process.env.GATSBY_GOOGLE_MAPS_API_KEY)
-    params.set("google_maps_key", process.env.GATSBY_GOOGLE_MAPS_API_KEY)
-  return "/harp/rendering_globe-atmosphere.html?" + params
 }
 
 export function Map5({

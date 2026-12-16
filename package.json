@@ -19,23 +19,18 @@
     "lint:fix": "pnpm lint --fix",
     "format": "prettier . --write --ignore-unknown",
     "typecheck": "tsc --noEmit",
-    "sync:harp": "bash scripts/sync-harp.sh",
+    "sync:harp": "node scripts/import-earth.cjs",
     "semantic-release": "semantic-release",
     "lint-staged": "lint-staged",
     "pre-commit": "pnpm lint-staged",
     "prepare": "husky",
-    "build:maps": "node scripts/maps.cjs build",
     "typecheck:maps": "node scripts/maps.cjs typecheck",
     "lint:maps": "node scripts/maps.cjs lint",
     "test:maps": "node scripts/maps.cjs unit",
     "test:maps:browser": "node scripts/maps.cjs browser",
     "format:check:maps": "node scripts/maps.cjs format",
-    "build:earth-background": "node scripts/build-earth-background.cjs",
-    "test:earth-refinement": "node scripts/check-earth-refinement.cjs",
     "test:earth-background": "node scripts/check-earth-background.cjs && node scripts/check-earth-framing.cjs && node scripts/check-earth-interaction.cjs",
-    "test:maps:nasa": "node scripts/check-earth-nasa.cjs",
-    "test:maps:smoke": "node scripts/maps.cjs smoke",
-    "test:maps:browser-source": "node scripts/maps.cjs browser-source"
+    "test:maps:smoke": "node scripts/maps.cjs smoke"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": "eslint --fix"

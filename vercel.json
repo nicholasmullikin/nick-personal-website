@@ -1,6 +1,20 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "pnpm build && pnpm typecheck && pnpm lint",
+  "rewrites": [
+    {
+      "source": "/earth-background/:path*",
+      "destination": "/harp/resources/earth/background/:path*"
+    },
+    {
+      "source": "/earth-data/:path*",
+      "destination": "/harp/resources/earth/earth-data/:path*"
+    },
+    {
+      "source": "/terrain-packs/:path*",
+      "destination": "/harp/resources/earth/terrain-packs/:path*"
+    }
+  ],
   "headers": [
     {
       "source": "/harp/:name(earth-[a-z0-9-]+).:hash([a-f0-9]{12}).js",

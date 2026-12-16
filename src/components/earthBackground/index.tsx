@@ -12,7 +12,7 @@ import surface from "../../../static/harp/resources/earth/opening-surface.json"
 import { earthDemoUrl, EarthOpening } from "../map5"
 import { graphicsSupport } from "../mapGraphics"
 
-const openingScene = earthDemoUrl("", true) + "&backdrop=1"
+const openingScene = earthDemoUrl("", true, true)
 
 type Connection = EventTarget & { saveData?: boolean; effectiveType?: string }
 type DeviceNavigator = Navigator & {
@@ -430,7 +430,7 @@ export default function EarthBackground() {
     useContext(MotionContext)
   return (
     <Controls>
-      <a href="/earth-background/credits.html">Earth imagery</a>
+      <a href="/harp/resources/earth/background/credits.html">Earth imagery</a>
       {allowed && (
         <>
           <button type="button" onClick={toggle}>
