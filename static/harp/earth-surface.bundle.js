@@ -1,0 +1,2 @@
+self.onmessage=async({data:e})=>{let a;try{a=await createImageBitmap(e,{colorSpaceConversion:"none"});const s=new OffscreenCanvas(a.width,a.height),t=s.getContext("2d",{alpha:!1});t.translate(0,a.height),t.scale(1,-1),t.drawImage(a,0,0);const n=s.transferToImageBitmap();self.postMessage(n,[n])}catch{self.postMessage(null)}finally{a?.close()}};
+//# sourceMappingURL=earth-surface.d27a050147eb.js.map
