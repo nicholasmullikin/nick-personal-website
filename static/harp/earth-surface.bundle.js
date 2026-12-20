@@ -1,2 +1,2 @@
-self.onmessage=async({data:e})=>{let a;try{a=await createImageBitmap(e,{colorSpaceConversion:"none"});const s=new OffscreenCanvas(a.width,a.height),t=s.getContext("2d",{alpha:!1});t.translate(0,a.height),t.scale(1,-1),t.drawImage(a,0,0);const n=s.transferToImageBitmap();self.postMessage(n,[n])}catch{self.postMessage(null)}finally{a?.close()}};
-//# sourceMappingURL=earth-surface.d27a050147eb.js.map
+(()=>{"use strict";self.onmessage=async({data:a})=>{let e;try{e=await createImageBitmap(a,{colorSpaceConversion:"none"});const t=new OffscreenCanvas(e.width,e.height),s=t.getContext("2d",{alpha:!1});if(!s)throw new Error("Canvas unavailable");s.translate(0,e.height),s.scale(1,-1),s.drawImage(e,0,0);const n=t.transferToImageBitmap();postMessage(n,[n])}catch{postMessage(null)}finally{e?.close()}}})();
+//# sourceMappingURL=earth-surface.8afa89b119c2.js.map
