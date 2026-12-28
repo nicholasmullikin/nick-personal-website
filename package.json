@@ -46,6 +46,7 @@
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
     "@react-three/postprocessing": "^3.0.4",
+    "@vercel/blob": "2.9.0",
     "dark-github-theme": "github:remorses/dark-github-theme",
     "gatsby": "^5.16.1",
     "gatsby-plugin-feed": "^5.16.0",

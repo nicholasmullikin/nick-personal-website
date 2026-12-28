@@ -14,6 +14,7 @@ import {
 
 import LinkList from "./linkList"
 import MenuIcon from "./menuIcon"
+import PerformanceSettings from "./performanceSettings"
 import ThemeToggleButton from "./themeToggleButton"
 import useMenu, { type UseMenuReturnType } from "./useMenu"
 
@@ -49,6 +50,9 @@ const NavBar: React.FC<NavBarProperties> = ({ title, themeToggler }) => {
             <MenuIcon toggle={toggle} handleClick={handleClick} />
             <LinkUl ref={listReference} toggle={toggle}>
               <LinkList links={menuLinks} setToggle={setToggle} />
+              <li>
+                <PerformanceSettings />
+              </li>
               <li>
                 <ThemeToggleButton themeToggler={themeToggler} />
               </li>
