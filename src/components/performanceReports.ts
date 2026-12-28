@@ -73,7 +73,7 @@ export function samplePerformance() {
     } catch {
       return
     }
-    void fetch("/api/performance", {
+    void fetch("/api/performance/", {
       method: "POST",
       credentials: "omit",
       referrerPolicy: "no-referrer",

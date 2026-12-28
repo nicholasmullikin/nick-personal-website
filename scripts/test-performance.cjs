@@ -6,15 +6,16 @@ const { median } = require("./performance-summary.cjs")
 
 // Exercise the handler on Node 20 too. Never use credentials or the live store.
 function handler(put) {
-  const { outputText } = ts.transpileModule(
-    readFileSync(require.resolve("../api/performance.ts"), "utf8"),
-    {
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2022,
-      },
-    },
+  const fileName = require.resolve("../api/performance.ts")
+  const config = ts.getParsedCommandLineOfConfigFile(
+    require.resolve("../api/tsconfig.json"),
+    {},
+    ts.sys,
   )
+  const { outputText } = ts.transpileModule(readFileSync(fileName, "utf8"), {
+    fileName,
+    compilerOptions: config.options,
+  })
   const api = {}
   new Function("exports", "require", outputText)(api, name => {
     assert.equal(name, "@vercel/blob")
@@ -32,7 +33,7 @@ const data = {
 }
 function request(report = data, headers = {}) {
   const body = JSON.stringify(report)
-  return new Request("https://example.com/api/performance", {
+  return new Request("https://example.com/api/performance/", {
     method: "POST",
     body,
     headers: {

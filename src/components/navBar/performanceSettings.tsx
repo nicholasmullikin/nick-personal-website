@@ -4,7 +4,7 @@ import { consentKey, optedIn, samplePerformance } from "../performanceReports"
 
 export default function PerformanceSettings() {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [enabled, setEnabled] = useState(false)
+  const [enabled, setEnabled] = useState<boolean>()
   const [unavailable, setUnavailable] = useState(false)
   useEffect(() => {
     const sync = () => setEnabled(optedIn())
@@ -29,6 +29,7 @@ export default function PerformanceSettings() {
     <>
       <Trigger
         type="button"
+        disabled={enabled === undefined}
         aria-haspopup="dialog"
         onClick={() => dialog.current?.showModal()}
       >
@@ -56,7 +57,7 @@ export default function PerformanceSettings() {
         <label>
           <input
             type="checkbox"
-            checked={enabled}
+            checked={enabled === true}
             onChange={toggle}
             disabled={unavailable}
           />{" "}

@@ -10,7 +10,7 @@ async function check() {
     })
     await page.emulateMedia({ reducedMotion: "reduce" })
     const requests = []
-    await page.route("**/api/performance", route => {
+    await page.route(/\/api\/performance\/?$/, route => {
       requests.push(route.request())
       return route.fulfill({ status: 204 })
     })
@@ -33,6 +33,7 @@ async function check() {
     await page.waitForTimeout(11000)
     assert.equal(requests.length, 1)
     const [request] = requests
+    assert.equal(new URL(request.url()).pathname, "/api/performance/")
     const headers = await request.allHeaders()
     assert.equal(headers.referer, undefined)
     assert.equal(headers.cookie, undefined)
