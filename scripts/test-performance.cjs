@@ -5,8 +5,7 @@ const ts = require("typescript")
 const { median } = require("./performance-summary.cjs")
 
 // Exercise the handler on Node 20 too. Never use credentials or the live store.
-function handler(put) {
-  const fileName = require.resolve("../api/performance.ts")
+function compile(fileName, put) {
   const config = ts.getParsedCommandLineOfConfigFile(
     require.resolve("../api/tsconfig.json"),
     {},
@@ -18,18 +17,36 @@ function handler(put) {
   })
   const api = {}
   new Function("exports", "require", outputText)(api, name => {
+    if (name === "./_benchmark") return schema
     assert.equal(name, "@vercel/blob")
     return { put }
   })
-  return api.POST
+  return api
 }
+const schema = compile(require.resolve("../api/_benchmark.ts"))
+const handler = put =>
+  compile(require.resolve("../api/performance.ts"), put).POST
+const browser = {
+  responseMs: 130,
+  paintMs: null,
+  durationMs: 10004,
+  p50Ms: 16,
+  p90Ms: 17,
+  p95Ms: 19,
+  p99Ms: 38,
+  maxMs: 120,
+  stalls: 2,
+}
+const earth = Object.fromEntries(
+  Object.keys(schema.earthLimits).map(key => [key, 1]),
+)
+
 const data = {
   surface: "viewer",
   compact: true,
-  responseMs: 130,
-  paintMs: null,
-  p95Ms: 19,
-  stalls: 2,
+  restart: true,
+  browser,
+  earth,
 }
 function request(report = data, headers = {}) {
   const body = JSON.stringify(report)
@@ -54,7 +71,7 @@ test("reports need a same-origin opt-in and only bounded measurements", async ()
     { origin: "https://elsewhere.example" },
     { "sec-fetch-site": "cross-site" },
     { "x-performance-opt-in": "0" },
-    { "content-length": "257" },
+    { "content-length": "2049" },
     { "content-type": "text/plain" },
   ]) {
     assert.ok((await post(request(data, headers))).status >= 400)
@@ -62,11 +79,16 @@ test("reports need a same-origin opt-in and only bounded measurements", async ()
   for (const invalid of [
     { url: "private" },
     { surface: "unknown" },
-    { paintMs: -1 },
-    { stalls: 3.5 },
-    { p95Ms: 10001 },
+    { browser: { ...browser, paintMs: -1 } },
+    { browser: { ...browser, durationMs: 1 } },
+    { browser: { ...browser, url: "private" } },
+    { earth: { ...earth, shaderMs: "secret" } },
+    { earth: { ...earth, width: 1e10 } },
+    { earth: { ...earth, position: 1234 } },
+    { browser: { ...browser, stalls: 3.5 } },
+    { browser: { ...browser, p95Ms: 10001 } },
     { compact: 1 },
-    { responseMs: "30" },
+    { browser: { ...browser, responseMs: "30" } },
   ]) {
     assert.equal((await post(request({ ...data, ...invalid }))).status, 400)
   }
@@ -74,20 +96,28 @@ test("reports need a same-origin opt-in and only bounded measurements", async ()
   assert.equal((await post(request())).status, 204)
   assert.equal(writes.length, 1)
   const [[path, body, config]] = writes
-  assert.match(path, /^performance\/v1\//)
+  assert.match(path, /^performance\/v2\//)
   assert.deepEqual(JSON.parse(body), data)
   assert.deepEqual(config, {
     access: "private",
     ttlDays: 30,
     addRandomSuffix: true,
   })
+  assert.equal(
+    (
+      await post(
+        request({ ...data, surface: "page", restart: false, earth: null }),
+      )
+    ).status,
+    204,
+  )
   const offline = handler(() => {
     throw new Error("store unavailable")
   })
   assert.equal((await offline(request())).status, 503)
 })
 test("summary omits unavailable timings and includes zeroes", () => {
-  assert.equal(median([data], "paintMs"), "—")
-  assert.equal(median([data, { paintMs: 2 }, { paintMs: 0 }], "paintMs"), 1)
-  assert.equal(median([data], "stalls"), 2)
+  assert.equal(median([browser], "paintMs"), "—")
+  assert.equal(median([browser, { paintMs: 2 }, { paintMs: 0 }], "paintMs"), 1)
+  assert.equal(median([browser], "stalls"), 2)
 })

@@ -1,82 +1,258 @@
 import React, { useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import styled from "styled-components"
-import { consentKey, optedIn, samplePerformance } from "../performanceReports"
+import { runBenchmark, shareBenchmark, viewer } from "../performanceReports"
+import type { Report } from "../../../api/_benchmark"
 
-export default function PerformanceSettings() {
+const number = (value: number | null) =>
+  value === null ? "—" : value.toLocaleString()
+const group = (...values: (number | null)[]) => values.map(number).join(" / ")
+
+function Results({ report }: { report: Report }) {
+  const { browser: b, earth: e } = report
+  return (
+    <>
+      <p>
+        {report.surface === "viewer"
+          ? "Earth viewer"
+          : report.surface === "background"
+            ? "Earth background"
+            : "Page"}{" "}
+        · {report.compact ? "Compact" : "Wide"} ·{" "}
+        {(Number(b.durationMs) / 1000).toFixed(1)} s
+        {report.restart && " · Restarted"}
+      </p>
+      <dl>
+        <dt>Page response / first paint</dt>
+        <dd>{group(b.responseMs, b.paintMs)} ms</dd>
+        <dt>Browser P50 / P90 / P95 / P99</dt>
+        <dd>{group(b.p50Ms, b.p90Ms, b.p95Ms, b.p99Ms)} ms</dd>
+        <dt>Longest gap / stalls over 50 ms</dt>
+        <dd>
+          {number(b.maxMs)} ms / {b.stalls}
+        </dd>
+        {e && (
+          <>
+            <dt>Earth frames / FPS</dt>
+            <dd>{group(e.frames, e.renderFps)}</dd>
+            <dt>Earth P50 / P90 / P95 / P99</dt>
+            <dd>
+              {group(
+                e.renderP50Ms,
+                e.renderP90Ms,
+                e.renderP95Ms,
+                e.renderP99Ms,
+              )}{" "}
+              ms
+            </dd>
+            <dt>Longest Earth frame gap</dt>
+            <dd>{number(e.renderMaxMs)} ms</dd>
+            <dt>Startup / still / moving</dt>
+            <dd>{group(e.startupMs, e.stationaryMs, e.movingMs)} ms</dd>
+            <dt>Frame CPU / GPU</dt>
+            <dd>{group(e.cpuMs, e.gpuMs)} ms</dd>
+            <dt>GPU samples</dt>
+            <dd>{e.gpuSamples}</dd>
+            <dt>Cloud volume CPU / GPU</dt>
+            <dd>{group(e.cloudCpuMs, e.cloudGpuMs)} ms</dd>
+            <dt>Cloud resolve CPU / GPU</dt>
+            <dd>{group(e.resolveCpuMs, e.resolveGpuMs)} ms</dd>
+            <dt>Texture uploads</dt>
+            <dd>
+              {e.uploads} · {(Number(e.uploadBytes) / 1_048_576).toFixed(2)} MiB
+              · {number(e.uploadMs)} ms
+            </dd>
+            <dt>Shaders / compile + link</dt>
+            <dd>
+              {e.shaders} / {number(e.shaderMs)} ms
+            </dd>
+            <dt>Mean program readiness</dt>
+            <dd>{number(e.linkReadyMs)} ms</dd>
+            <dt>Tiles / triangles per frame</dt>
+            <dd>{group(e.tiles, e.triangles)}</dd>
+            <dt>Last scene resolution</dt>
+            <dd>
+              {number(e.width)} × {number(e.height)}
+            </dd>
+            <dt>First globe / textured view</dt>
+            <dd>{group(e.firstGlobeMs, e.texturedMs)} ms</dd>
+          </>
+        )}
+      </dl>
+      {e ? (
+        <p>
+          Phase times average the gaps between draws. Upload and compile times
+          measure CPU calls. Globe times start at the last viewer load. A dash
+          means no sample.
+        </p>
+      ) : (
+        <p>Only browser timings were available for this run.</p>
+      )}
+    </>
+  )
+}
+
+export default function PerformanceSettings({
+  closeMenu,
+}: {
+  closeMenu: () => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [enabled, setEnabled] = useState<boolean>()
-  const [unavailable, setUnavailable] = useState(false)
+  const active = useRef<AbortController | null>(null)
+  const [mounted, setMounted] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [restart, setRestart] = useState(false)
+  const [canRestart, setCanRestart] = useState(false)
+  const [result, setResult] = useState<Report | null>(null)
+  const [status, setStatus] = useState<
+    "idle" | "sending" | "sent" | "error" | "cancelled"
+  >("idle")
   useEffect(() => {
-    const sync = () => setEnabled(optedIn())
-    sync()
-    window.addEventListener("storage", sync)
-    return () => window.removeEventListener("storage", sync)
+    setMounted(true)
+    return () => active.current?.abort()
   }, [])
-  useEffect(() => {
-    if (enabled) return samplePerformance()
-  }, [enabled])
-  function toggle() {
+  function open() {
+    setCanRestart(!!viewer())
+    closeMenu()
+    dialog.current?.showModal()
+  }
+  function stop() {
+    active.current?.abort()
+    active.current = null
+    setRunning(false)
+  }
+  function run() {
+    dialog.current?.close()
+    setResult(null)
+    setStatus("idle")
+    setRunning(true)
+    const controller = new AbortController()
+    active.current = controller
+    runBenchmark(restart && !!viewer(), controller.signal, report => {
+      stop()
+      setResult(report)
+      if (!report) setStatus("cancelled")
+      open()
+    })
+  }
+  async function share() {
+    if (!result) return
+    setStatus("sending")
     try {
-      if (enabled) localStorage.removeItem(consentKey)
-      else localStorage.setItem(consentKey, "on")
-      setEnabled(!enabled)
+      await shareBenchmark(result)
+      setStatus("sent")
     } catch {
-      setEnabled(false)
-      setUnavailable(true)
+      setStatus("error")
     }
   }
   return (
     <>
       <Trigger
         type="button"
-        disabled={enabled === undefined}
+        disabled={!mounted || running}
         aria-haspopup="dialog"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          if (!running) open()
+        }}
       >
-        Performance
+        Benchmark
       </Trigger>
-      <Settings
-        ref={dialog}
-        onKeyDown={event => event.stopPropagation()}
-        aria-labelledby="performance-title"
-      >
-        <h2 id="performance-title">Performance reports</h2>
-        <p>
-          Help me make the site and Earth viewer smoother. Share one 10-second
-          sample per day from this browser.
-        </p>
-        <p>
-          Reports include page response and paint times, browser frame delays,
-          screen size category and whether you’re viewing Earth, its background
-          or a regular page. They exclude URLs, map positions and personal IDs.
-        </p>
-        <p>
-          Reports stay in private Vercel storage for about 30 days. Turn sharing
-          off here at any time to stop future reports.
-        </p>
-        <label>
-          <input
-            type="checkbox"
-            checked={enabled === true}
-            onChange={toggle}
-            disabled={unavailable}
-          />{" "}
-          Share performance reports
-        </label>
-        {unavailable && (
-          <p role="alert">
-            Couldn’t save this preference. Check your browser’s site storage
-            settings.
-          </p>
+      {mounted &&
+        createPortal(
+          <>
+            {running && (
+              <Stop type="button" onClick={stop}>
+                Benchmark running · Cancel
+              </Stop>
+            )}
+            <Settings
+              ref={dialog}
+              aria-labelledby="benchmark-title"
+              onKeyDown={event => event.stopPropagation()}
+            >
+              <h2 id="benchmark-title">
+                {result ? "Benchmark results" : "Performance benchmark"}
+              </h2>
+              {result ? (
+                <Results report={result} />
+              ) : (
+                <p>
+                  Run a 10-second test in this tab. Hold the camera still for a
+                  few seconds, then pan or zoom to compare. Results stay on this
+                  device unless you share them.
+                </p>
+              )}
+              {status === "cancelled" && (
+                <p role="alert">
+                  Test interrupted. Keep this tab visible for the full run.
+                </p>
+              )}
+              {canRestart && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={restart}
+                    onChange={event => setRestart(event.target.checked)}
+                  />
+                  Reload Earth to include startup and reset the camera
+                </label>
+              )}
+              {result && (
+                <p>
+                  Sharing sends only these results to the site owner’s private
+                  Vercel storage for about 30 days. No URL, location or personal
+                  ID is included.
+                </p>
+              )}
+              {status === "error" && (
+                <p role="alert">
+                  Couldn’t send this report. Your results are still here.
+                </p>
+              )}
+              <form method="dialog">
+                <button type="submit">Close</button>
+                <button
+                  type="button"
+                  disabled={status === "sending"}
+                  onClick={run}
+                >
+                  {result ? "Run again" : "Run benchmark"}
+                </button>
+                {result && (
+                  <button
+                    type="button"
+                    disabled={status === "sending" || status === "sent"}
+                    onClick={share}
+                  >
+                    {status === "sent"
+                      ? "Shared"
+                      : status === "sending"
+                        ? "Sharing…"
+                        : "Share results"}
+                  </button>
+                )}
+              </form>
+            </Settings>
+          </>,
+          document.body,
         )}
-        <form method="dialog">
-          <button type="submit">Done</button>
-        </form>
-      </Settings>
     </>
   )
 }
-
+const Stop = styled.button`
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10001;
+  padding: 0.6rem 1rem;
+  border: 0;
+  border-radius: 0.6rem;
+  color: white;
+  background: #122235;
+  cursor: pointer;
+  white-space: nowrap;
+`
 const Trigger = styled.button`
   background: none;
   border: 0;
@@ -96,9 +272,9 @@ const Settings = styled.dialog`
   && {
     margin: auto;
   }
-  width: min(29rem, 100vw - 2rem);
+  width: min(39rem, 100vw - 2rem);
   max-height: calc(100dvh - 2rem);
-  padding: 1.5rem;
+  padding: 1.15rem;
   border: 1px solid var(--color-divider);
   border-radius: 1rem;
   color: var(--color-text);
@@ -114,22 +290,53 @@ const Settings = styled.dialog`
     font-size: 1.25rem;
   }
   p {
-    margin: 1rem 0;
+    margin: 0.7rem 0;
+    font-size: 0.92rem;
   }
   label {
     display: flex;
     align-items: center;
     gap: 0.65rem;
     cursor: pointer;
+    font-size: 0.92rem;
     font-weight: 600;
   }
   input {
     width: 1.2rem;
     height: 1.2rem;
   }
+  dl {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 0.15rem 0.8rem;
+    line-height: 1.4;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+  dd {
+    text-align: right;
+    margin: 0;
+  }
+  @media (max-width: 500px) {
+    dl {
+      grid-template-columns: 1fr;
+    }
+    dd {
+      text-align: left;
+      font-weight: 600;
+      margin-bottom: 0.25rem;
+    }
+  }
   form {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     margin-top: 1rem;
     text-align: right;
+  }
+  button:disabled {
+    opacity: 0.65;
   }
   form button {
     background: var(--color-text);

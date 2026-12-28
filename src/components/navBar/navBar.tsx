@@ -51,7 +51,7 @@ const NavBar: React.FC<NavBarProperties> = ({ title, themeToggler }) => {
             <LinkUl ref={listReference} toggle={toggle}>
               <LinkList links={menuLinks} setToggle={setToggle} />
               <li>
-                <PerformanceSettings />
+                <PerformanceSettings closeMenu={() => setToggle(false)} />
               </li>
               <li>
                 <ThemeToggleButton themeToggler={themeToggler} />

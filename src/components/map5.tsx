@@ -71,6 +71,7 @@ export function Map5({
     <iframe
       onLoad={onLoad}
       allowFullScreen
+      data-earth-viewer={fullWindow ? "" : undefined}
       title="harp.gl globe with atmosphere"
       src={src}
       loading={fullWindow ? "eager" : "lazy"}

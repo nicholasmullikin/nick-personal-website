@@ -3,62 +3,69 @@ const { chromium } = require("playwright")
 const { previewURL } = require("./lib/earth-browser.cjs")
 
 async function check() {
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({
+    args: ["--enable-unsafe-swiftshader"],
+  })
   try {
     const page = await browser.newPage({
-      viewport: { width: 1280, height: 800 },
+      viewport: { width: 1160, height: 800 },
     })
-    await page.emulateMedia({ reducedMotion: "reduce" })
+    const button = name => page.getByRole("button", { name, exact: true })
     const requests = []
     await page.route(/\/api\/performance\/?$/, route => {
       requests.push(route.request())
-      return route.fulfill({ status: 204 })
+      return route.fulfill({ status: requests.length === 1 ? 503 : 204 })
     })
-    await page.goto(new URL("/?view=private#secret", previewURL).href)
-    const open = page.getByRole("button", { name: "Performance", exact: true })
-    const checkbox = page.getByRole("checkbox", {
-      name: "Share performance reports",
+    // Old consent and daily limits must have no effect after migration.
+    await page.addInitScript(() => {
+      localStorage.setItem("performance-reports-v1", "on")
+      localStorage.setItem(
+        "performance-report-day",
+        new Date().toISOString().slice(0, 10),
+      )
     })
-    await open.click()
-    assert.equal(await checkbox.isChecked(), false)
-    await page.waitForTimeout(10500)
+    await page.goto(
+      new URL("/blog/earth/?view=private#secret", previewURL).href,
+    )
+    await page.waitForTimeout(10600)
     assert.equal(requests.length, 0)
-    await checkbox.check()
-    await page.waitForTimeout(400)
-    await checkbox.uncheck()
-    await page.waitForTimeout(10500)
+    await button("Benchmark").click()
+    await button("Run benchmark").click()
+    await button("Benchmark running · Cancel").click()
+    await button("Benchmark").click()
+    await page.getByRole("checkbox", { name: /Reload Earth/ }).check()
+    await button("Run benchmark").click()
+    await button("Share results").waitFor()
     assert.equal(requests.length, 0)
-    await checkbox.check()
-    await page.getByRole("button", { name: "Done" }).click()
-    await page.waitForTimeout(11000)
-    assert.equal(requests.length, 1)
+    await button("Share results").click()
+    await page.getByRole("alert").waitFor()
+    await button("Share results").click()
+    await button("Shared").waitFor()
+    assert.equal(requests.length, 2)
     const [request] = requests
-    assert.equal(new URL(request.url()).pathname, "/api/performance/")
     const headers = await request.allHeaders()
     assert.equal(headers.referer, undefined)
     assert.equal(headers.cookie, undefined)
     assert.equal(headers["x-performance-opt-in"], "1")
     assert.equal(request.method(), "POST")
-    const report = request.postDataJSON()
-    assert.deepEqual(Object.keys(report).sort(), [
-      "compact",
-      "p95Ms",
-      "paintMs",
-      "responseMs",
-      "stalls",
-      "surface",
-    ])
-    assert.equal(report.surface, "page")
-    assert.ok(report.p95Ms > 0)
-    console.log("Report captured locally", report)
-    await page.reload()
-    await open.click()
-    assert.equal(await checkbox.isChecked(), true)
-    await page.waitForTimeout(10500)
-    assert.equal(requests.length, 1)
-    await checkbox.uncheck()
+    assert.equal(new URL(request.url()).pathname, "/api/performance/")
+    const result = request.postDataJSON()
+    assert.deepEqual(result, requests[1].postDataJSON())
+    assert.doesNotMatch(JSON.stringify(result), /private|secret/)
+    assert.equal(result.surface, "viewer")
+    assert.equal(result.restart, true)
+    assert.ok(result.browser.p50Ms <= result.browser.p99Ms)
+    assert.ok(result.earth.frames > 0 && result.earth.firstGlobeMs !== null)
+    assert.ok(result.earth.width > 0 && result.earth.triangles > 0)
+    await page.getByRole("checkbox", { name: /Reload Earth/ }).uncheck()
+    await button("Run again").click()
+    await button("Share results").waitFor()
+    assert.equal(requests.length, 2)
+    await button("Share results").click()
+    await button("Shared").waitFor()
+    assert.equal(requests[2].postDataJSON().restart, false)
     console.log(
-      "Passed default off, cancellation, opt-in, persistence and daily limit",
+      "Manual startup and repeat benchmarks, cancellation, private review and explicit sharing passed.",
     )
   } finally {
     await browser.close()

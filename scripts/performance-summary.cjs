@@ -17,7 +17,7 @@ async function main() {
   const groups = new Map()
   let cursor
   do {
-    const page = await list({ prefix: "performance/v1/", limit: 1000, cursor })
+    const page = await list({ prefix: "performance/", limit: 1000, cursor })
     cursor = page.cursor
     for (let i = 0; i < page.blobs.length; i += 8) {
       await Promise.all(
@@ -25,25 +25,39 @@ async function main() {
           const result = await get(pathname, { access: "private" })
           if (!result) return // The report may have expired since listing.
           const row = await new Response(result.stream).json()
-          const key = row.surface + (row.compact ? " / compact" : " / wide")
+          const kind = !row.browser
+            ? "legacy"
+            : row.restart
+              ? "restart"
+              : "manual"
+          const key =
+            row.surface +
+            (row.compact ? " / compact" : " / wide") +
+            " / " +
+            kind
           if (!groups.has(key)) groups.set(key, [])
-          groups.get(key).push(row)
+          groups
+            .get(key)
+            .push(row.browser ? { ...row.browser, ...row.earth } : row)
         }),
       )
     }
   } while (cursor)
   if (!groups.size) return console.log("No performance reports yet.")
   console.log("Median per report over the retained sample")
-  console.table(
-    [...groups].map(([view, rows]) => ({
-      view,
-      reports: rows.length,
-      responseMs: median(rows, "responseMs"),
-      paintMs: median(rows, "paintMs"),
-      p95FrameMs: median(rows, "p95Ms"),
-      stalls: median(rows, "stalls"),
-    })),
-  )
+  for (const [key, rows] of groups) {
+    console.log(key, "·", rows.length, "reports")
+    const fields = new Set(rows.flatMap(row => Object.keys(row)))
+    fields.delete("surface")
+    fields.delete("compact")
+    console.table(
+      [...fields].sort().map(field => ({
+        metric: field,
+        samples: rows.filter(row => Number.isFinite(row[field])).length,
+        median: median(rows, field),
+      })),
+    )
+  }
 }
 
 if (require.main === module)
