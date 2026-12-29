@@ -4,7 +4,15 @@ Select **Benchmark → Run benchmark** to measure the current view for ten
 seconds. Keep the tab visible. For a camera comparison, hold still for a few
 seconds and then pan or zoom. The Earth viewer also offers **Reload Earth**
 to restart the iframe with its original camera settings. This reuses the
-browser cache. It does not reload the host page or clear cached assets.
+browser cache and leaves the host page alone.
+
+On the WebGL 2 Earth viewer, wait for the opening to finish and choose
+**Guided flight** to repeat the same camera movements. The camera holds for
+one second, zooms from 4,000 km to 40 km over San Francisco Bay, pans, tilts
+to 60 degrees and holds for the final second. It returns to the original
+view on completion or cancellation. For comparisons use the same window
+size, layer settings and cache conditions. The camera follows elapsed time,
+so a slower machine renders fewer intermediate views.
 
 Results stay in memory until the visitor chooses **Share results** for that
 run. Starting another run replaces them. Hiding the page cancels an active
@@ -32,8 +40,16 @@ The old opt-in preference is ignored.
   total CPU call durations. Mean program readiness measures time from link
   submission until completion is observed at a frame boundary when
   KHR_parallel_shader_compile is available.
-- Tile and triangle counts average over rendered frames. Scene dimensions
-  reflect the last main render target, which can be smaller during motion.
+- Tile and triangle counts average over rendered frames. The smallest and
+  largest main scene targets are selected by pixel count. Changes count
+  switches between consecutive draws, including window resizes. Each scale
+  shows time from draw completion until the next draw or the end of the
+  session. Time before the first draw is excluded. Percentages refer to
+  each dimension of the WebGL drawing buffer. Other covers nonstandard ratios.
+- The browser family is an estimate. Device pixel ratio, WebGL version, GPU
+  timer support and parallel shader compilation support help explain which
+  measurements and quality controls are available. A supported timer can
+  return zero samples. Reports omit the user agent string and GPU model.
 - First globe measures the opening sphere or first visible draw from iframe
   navigation. Textured view measures the first settled surface after the
   flight at the requested panorama tier, with imagery queues and fades
@@ -51,8 +67,8 @@ vercel env run -e production -- node scripts/performance-summary.cjs
 ```
 
 The summary reads every retained report and groups medians by view, viewport
-width (compact through 767 CSS pixels) and run type. It keeps older v1
-reports separate. Manual reports use the v2 prefix and expire after about
+width (compact through 767 CSS pixels), browser family and run type. It keeps
+older v1 and v2 reports separate. New reports use the v3 prefix and expire after about
 30 days. Each upload with expiry uses two
 [Blob advanced operations](https://vercel.com/docs/vercel-blob/usage-and-pricing).
 Listing and reading reports also consume quota. The endpoint validates the

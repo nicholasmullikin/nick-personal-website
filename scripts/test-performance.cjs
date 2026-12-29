@@ -30,6 +30,7 @@ const browser = {
   responseMs: 130,
   paintMs: null,
   durationMs: 10004,
+  dpr: 2,
   p50Ms: 16,
   p90Ms: 17,
   p95Ms: 19,
@@ -44,7 +45,8 @@ const earth = Object.fromEntries(
 const data = {
   surface: "viewer",
   compact: true,
-  restart: true,
+  mode: "restart",
+  family: "Firefox",
   browser,
   earth,
 }
@@ -78,6 +80,14 @@ test("reports need a same-origin opt-in and only bounded measurements", async ()
   }
   for (const invalid of [
     { url: "private" },
+    { family: "Firefox 150 on Ubuntu" },
+    { mode: "flight", earth: null },
+    { mode: "flight", surface: "background" },
+    { mode: "record" },
+    { earth: { ...earth, webgl: 0 } },
+    { earth: { ...earth, gpuTimer: 0.3 } },
+    { earth: { ...earth, parallelCompile: 2 } },
+    { earth: { ...earth, scale80Ms: -1 } },
     { surface: "unknown" },
     { browser: { ...browser, paintMs: -1 } },
     { browser: { ...browser, durationMs: 1 } },
@@ -96,7 +106,7 @@ test("reports need a same-origin opt-in and only bounded measurements", async ()
   assert.equal((await post(request())).status, 204)
   assert.equal(writes.length, 1)
   const [[path, body, config]] = writes
-  assert.match(path, /^performance\/v2\//)
+  assert.match(path, /^performance\/v3\//)
   assert.deepEqual(JSON.parse(body), data)
   assert.deepEqual(config, {
     access: "private",
@@ -106,7 +116,7 @@ test("reports need a same-origin opt-in and only bounded measurements", async ()
   assert.equal(
     (
       await post(
-        request({ ...data, surface: "page", restart: false, earth: null }),
+        request({ ...data, surface: "page", mode: "manual", earth: null }),
       )
     ).status,
     204,
@@ -115,6 +125,25 @@ test("reports need a same-origin opt-in and only bounded measurements", async ()
     throw new Error("store unavailable")
   })
   assert.equal((await offline(request())).status, 503)
+})
+test("open v2 tabs retain their original upload contract", async () => {
+  const writes = []
+  const post = handler(path => writes.push(path))
+  const legacy = {
+    surface: "viewer",
+    compact: false,
+    restart: true,
+    browser: { ...browser },
+    earth: null,
+  }
+  delete legacy.browser.dpr
+  assert.equal((await post(request(legacy))).status, 204)
+  assert.deepEqual(writes, ["performance/v2/sample.json"])
+  assert.equal((await post(request({ ...legacy, earth }))).status, 400)
+  assert.equal(
+    (await post(request({ ...legacy, family: "Firefox" }))).status,
+    400,
+  )
 })
 test("summary omits unavailable timings and includes zeroes", () => {
   assert.equal(median([browser], "paintMs"), "—")

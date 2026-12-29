@@ -4,8 +4,17 @@ export function viewer() {
   return document.querySelector<HTMLIFrameElement>("iframe[data-earth-viewer]")
 }
 
+function browserFamily(): Report["family"] {
+  const ua = navigator.userAgent
+  if (/Firefox|FxiOS/.test(ua)) return "Firefox"
+  if (/Edg[AiOS]*\//.test(ua)) return "Edge"
+  if (/Chrome|Chromium|CriOS/.test(ua)) return "Chromium"
+  if (/Safari/.test(ua)) return "Safari"
+  return "Other"
+}
+
 export function runBenchmark(
-  restart: boolean,
+  mode: Report["mode"],
   signal: AbortSignal,
   complete: (result: Report | null) => void,
 ) {
@@ -19,12 +28,15 @@ export function runBenchmark(
   const gaps: number[] = []
   let last = start,
     raf = 0
+  const guided = mode === "flight"
+  let advance: ((elapsed: number) => void) | undefined
   let finish: (() => unknown) | undefined
   function attach() {
     if (finish || signal.aborted) return
     iframe?.contentWindow?.dispatchEvent(
-      new CustomEvent("earth-benchmark", {
-        detail: (read: () => unknown) => {
+      new CustomEvent(guided ? "earth-benchmark-flight" : "earth-benchmark", {
+        detail: (read: () => unknown, move?: typeof advance) => {
+          advance = move
           finish = read
         },
       }),
@@ -44,8 +56,21 @@ export function runBenchmark(
   document.addEventListener("visibilitychange", cancel, { signal })
   window.addEventListener("pagehide", cancel, { signal })
   iframe?.addEventListener("earth-benchmark-ready", attach, { signal })
-  if (full && restart) full.contentWindow?.location.reload()
+  if (full && mode === "restart") full.contentWindow?.location.reload()
   else attach()
+  if (guided) {
+    if (!advance || !full) return cancel()
+    const inert = full.inert
+    full.inert = true
+    signal.addEventListener(
+      "abort",
+      () => {
+        full.inert = inert
+      },
+      { once: true },
+    )
+    advance(0)
+  }
 
   function tick(now: number) {
     if (path !== location.pathname || (iframe && !iframe.isConnected))
@@ -53,6 +78,7 @@ export function runBenchmark(
     if (now > last) gaps.push(now - last)
     last = Math.max(last, now)
     if (now - start < 10_000) {
+      advance?.(Math.max(0, now - start))
       raf = requestAnimationFrame(tick)
       return
     }
@@ -66,11 +92,14 @@ export function runBenchmark(
     const paint = performance.getEntriesByName("first-contentful-paint")[0]
     const metrics = finish?.()
     finish = undefined
+    if (guided && !isEarthMetrics(metrics)) return cancel()
     complete({
       surface,
       compact: matchMedia("(max-width: 767px)").matches,
-      restart,
+      mode,
+      family: browserFamily(),
       browser: {
+        dpr: Math.round(devicePixelRatio * 100) / 100,
         durationMs: Math.round(now - start),
         responseMs:
           hardLoad &&

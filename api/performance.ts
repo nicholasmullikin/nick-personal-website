@@ -1,4 +1,4 @@
-import { isReport } from "./_benchmark"
+import { reportVersion } from "./_benchmark"
 import { put } from "@vercel/blob"
 
 const response = (status: number) => new Response(null, { status })
@@ -15,10 +15,11 @@ export async function POST(request: Request) {
   const size = Number(headers.get("content-length"))
   if (!(size > 0 && size <= 2048)) return response(413)
   const report: unknown = await request.json().catch(() => null)
-  if (!isReport(report)) return response(400)
+  const version = reportVersion(report)
+  if (!version) return response(400)
 
   try {
-    await put("performance/v2/sample.json", JSON.stringify(report), {
+    await put(`performance/${version}/sample.json`, JSON.stringify(report), {
       access: "private",
       addRandomSuffix: true,
       ttlDays: 30,

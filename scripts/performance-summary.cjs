@@ -25,16 +25,15 @@ async function main() {
           const result = await get(pathname, { access: "private" })
           if (!result) return // The report may have expired since listing.
           const row = await new Response(result.stream).json()
-          const kind = !row.browser
-            ? "legacy"
-            : row.restart
-              ? "restart"
-              : "manual"
+          const kind =
+            row.mode ??
+            (!row.browser ? "legacy" : row.restart ? "restart" : "manual")
           const key =
             row.surface +
             (row.compact ? " / compact" : " / wide") +
             " / " +
-            kind
+            kind +
+            (row.family ? " / " + row.family : "")
           if (!groups.has(key)) groups.set(key, [])
           groups
             .get(key)

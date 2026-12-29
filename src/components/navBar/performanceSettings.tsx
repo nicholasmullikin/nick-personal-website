@@ -8,6 +8,12 @@ const number = (value: number | null) =>
   value === null ? "—" : value.toLocaleString()
 const group = (...values: (number | null)[]) => values.map(number).join(" / ")
 
+const modes = {
+  manual: "Manual",
+  restart: "Reload Earth",
+  flight: "Guided flight",
+}
+
 function Results({ report }: { report: Report }) {
   const { browser: b, earth: e } = report
   return (
@@ -19,10 +25,12 @@ function Results({ report }: { report: Report }) {
             ? "Earth background"
             : "Page"}{" "}
         · {report.compact ? "Compact" : "Wide"} ·{" "}
-        {(Number(b.durationMs) / 1000).toFixed(1)} s
-        {report.restart && " · Restarted"}
+        {(Number(b.durationMs) / 1000).toFixed(1)} s{" · "}
+        {report.family} · {modes[report.mode]}
       </p>
       <dl>
+        <dt>Device pixel ratio</dt>
+        <dd>{number(b.dpr)}</dd>
         <dt>Page response / first paint</dt>
         <dd>{group(b.responseMs, b.paintMs)} ms</dd>
         <dt>Browser P50 / P90 / P95 / P99</dt>
@@ -51,6 +59,11 @@ function Results({ report }: { report: Report }) {
             <dd>{group(e.startupMs, e.stationaryMs, e.movingMs)} ms</dd>
             <dt>Frame CPU / GPU</dt>
             <dd>{group(e.cpuMs, e.gpuMs)} ms</dd>
+            <dt>WebGL / GPU timer / parallel compile</dt>
+            <dd>
+              {e.webgl} / {e.gpuTimer ? "Yes" : "No"} /{" "}
+              {e.parallelCompile ? "Yes" : "No"}
+            </dd>
             <dt>GPU samples</dt>
             <dd>{e.gpuSamples}</dd>
             <dt>Cloud volume CPU / GPU</dt>
@@ -70,6 +83,28 @@ function Results({ report }: { report: Report }) {
             <dd>{number(e.linkReadyMs)} ms</dd>
             <dt>Tiles / triangles per frame</dt>
             <dd>{group(e.tiles, e.triangles)}</dd>
+            <dt>Drawing buffer</dt>
+            <dd>
+              {number(e.bufferWidth)} × {number(e.bufferHeight)}
+            </dd>
+            <dt>Smallest / largest scene</dt>
+            <dd>
+              {number(e.minWidth)} × {number(e.minHeight)} /{" "}
+              {number(e.maxWidth)} × {number(e.maxHeight)}
+            </dd>
+            <dt>Resolution changes</dt>
+            <dd>{e.changes}</dd>
+            <dt>Time at 100% / 80% / 65% / 50% / other</dt>
+            <dd>
+              {group(
+                e.nativeMs,
+                e.scale80Ms,
+                e.scale65Ms,
+                e.scale50Ms,
+                e.otherScaleMs,
+              )}{" "}
+              ms
+            </dd>
             <dt>Last scene resolution</dt>
             <dd>
               {number(e.width)} × {number(e.height)}
@@ -101,8 +136,8 @@ export default function PerformanceSettings({
   const active = useRef<AbortController | null>(null)
   const [mounted, setMounted] = useState(false)
   const [running, setRunning] = useState(false)
-  const [restart, setRestart] = useState(false)
-  const [canRestart, setCanRestart] = useState(false)
+  const [mode, setMode] = useState<Report["mode"]>("manual")
+  const [canChooseMode, setCanChooseMode] = useState(false)
   const [result, setResult] = useState<Report | null>(null)
   const [status, setStatus] = useState<
     "idle" | "sending" | "sent" | "error" | "cancelled"
@@ -112,7 +147,7 @@ export default function PerformanceSettings({
     return () => active.current?.abort()
   }, [])
   function open() {
-    setCanRestart(!!viewer())
+    setCanChooseMode(!!viewer())
     closeMenu()
     dialog.current?.showModal()
   }
@@ -128,7 +163,7 @@ export default function PerformanceSettings({
     setRunning(true)
     const controller = new AbortController()
     active.current = controller
-    runBenchmark(restart && !!viewer(), controller.signal, report => {
+    runBenchmark(viewer() ? mode : "manual", controller.signal, report => {
       stop()
       setResult(report)
       if (!report) setStatus("cancelled")
@@ -177,25 +212,39 @@ export default function PerformanceSettings({
                 <Results report={result} />
               ) : (
                 <p>
-                  Run a 10-second test in this tab. Hold the camera still for a
-                  few seconds, then pan or zoom to compare. Results stay on this
-                  device unless you share them.
+                  Run a 10-second test in this tab. Results stay on this device
+                  unless you share them.
                 </p>
               )}
               {status === "cancelled" && (
                 <p role="alert">
                   Test interrupted. Keep this tab visible for the full run.
+                  {mode === "flight" &&
+                    " Wait for the Earth opening to finish. Guided flight requires the WebGL 2 viewer."}
                 </p>
               )}
-              {canRestart && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={restart}
-                    onChange={event => setRestart(event.target.checked)}
-                  />
-                  Reload Earth to include startup and reset the camera
-                </label>
+              {canChooseMode && (
+                <fieldset>
+                  <legend>Camera</legend>
+                  {(["manual", "restart", "flight"] as const).map(key => (
+                    <label key={key}>
+                      <input
+                        type="radio"
+                        name="benchmark-mode"
+                        checked={mode === key}
+                        onChange={() => setMode(key)}
+                      />
+                      {modes[key]}
+                    </label>
+                  ))}
+                  <p>
+                    {mode === "flight"
+                      ? "Zoom, pan and tilt over San Francisco Bay, then return to your view."
+                      : mode === "restart"
+                        ? "Reset the camera and measure startup with the current browser cache."
+                        : "Hold still for a few seconds, then pan or zoom."}
+                  </p>
+                </fieldset>
               )}
               {result && (
                 <p>
@@ -292,6 +341,14 @@ const Settings = styled.dialog`
   p {
     margin: 0.7rem 0;
     font-size: 0.92rem;
+  }
+  fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    border: 1px solid var(--color-divider);
+    border-radius: 0.6rem;
+    min-width: 0;
   }
   label {
     display: flex;
