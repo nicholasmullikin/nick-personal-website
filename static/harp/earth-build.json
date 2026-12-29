@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "sourceRevision": "7a059348c4c745853321d6ee79b5b0f7594b3846",
+  "sourceRevision": "8252c0d7f335a2f4fc6bbf40d58d0bcacf1b8828",
   "lockHash": "babc075b2a83bd981ba355987719bfe9fa3d4b0fad228ba6438ffa0231026c1a",
-  "inputHash": "f1d56c311692b2d0ad5f7d06b246b33c7eaebe25eb99776c9de733caca19def2",
+  "inputHash": "a6f71478adc7a6963dfa636f3cbdb07f637a3ff7abeb562ee42669d0f7b045ef",
   "inputs": {
     "@xyzmaps/harp-datasource-protocol/index-decoder.ts": "73339df48f1386d2c74a4355a122c5c29a8272cbf5916f2c7c436e54a41818a8",
     "@xyzmaps/harp-datasource-protocol/index.ts": "4f40955621f987f8ddc6727bfa32d037336b9a1da212c129c5f62c5bfb15fb64",
@@ -67,7 +67,7 @@
     "@xyzmaps/harp-earth/src/building-data-source.ts": "e90ce23e5b4de3eb86f9f87283f80b89d9df0472cb536084fe0298f96894b4e3",
     "@xyzmaps/harp-earth/src/building-decoder.ts": "deea74dd72cd8498a019cdfe92a3e09c03e5adcd046b328c7e550173236fff6e",
     "@xyzmaps/harp-earth/src/building-geometry.ts": "4f371b3cb9ae25887b0f7134cb1e8be48f75e91da33ca58a24e241751ea29026",
-    "@xyzmaps/harp-earth/src/building-material.ts": "6c86eb8ad5604ac8470e8000957fe5e8bd2949b215fd4233f5b6c60a933d6145",
+    "@xyzmaps/harp-earth/src/building-material.ts": "883490b4b13de1df15fe5a568f18390a58dc7d1b04a0e16b68dd73b550e38399",
     "@xyzmaps/harp-earth/src/buildings.ts": "51126fe428dbbe5b3f7788e8df8de7dce972eade4171a1532f00fecdf5e494cd",
     "@xyzmaps/harp-earth/src/calibration.ts": "f50849be073195ca1dfd0d72c5c85a5d7da7b8dd372509c28d6e09b7495904e3",
     "@xyzmaps/harp-earth/src/canopy-bounds.json": "04a79189c662cee4610ab0f98c32cb31c1462ffb3022a880c271e5176812f2c2",
@@ -128,7 +128,7 @@
     "@xyzmaps/harp-earth/src/multiple-scattering.json": "2d4c028a4a31554fb8c7b4d2139e8623ea6b3a68b72d3fe4d7690dfbe8446380",
     "@xyzmaps/harp-earth/src/network.ts": "3da57da039c66a4ae6bbb25ed6e9379a40bd18f77a736aa5f2ff27f11e42f991",
     "@xyzmaps/harp-earth/src/night-detail.ts": "24af5da3094ea9167e2a92c421e404c8e7cd903c287f82eee3a217a7648b423d",
-    "@xyzmaps/harp-earth/src/night-emission.ts": "7f590ea02f8d4048c268c1e2aa8f8ca8522db57b5c51cf25522cefb868ed00af",
+    "@xyzmaps/harp-earth/src/night-emission.ts": "339f2ad24baab3da27f95566324831abbaf6e30352e05c3db1e8d7554839aae9",
     "@xyzmaps/harp-earth/src/night-pilot.ts": "a290ebf05e211bf5db749c8ec3a9d7f28b0917cac1cd9cefb150b09b106bdc9a",
     "@xyzmaps/harp-earth/src/night-view.ts": "3b7d5ef0a07987321c923fadd4cb3515db61cb989c4c4fd44fb9ae8980685965",
     "@xyzmaps/harp-earth/src/ocean-relief.ts": "3262021b2f824378cdd7024482139bc5f387b70e4558feb838df245e37de0e7e",
@@ -6675,15 +6675,15 @@
     "decoder.bundle.js": "0d8c11a0a83395350df8b7fef365bbc5836b37e079dff2178eb2951cbbe6ed87",
     "decoder.bundle.js.LICENSE.txt": "8507dae269ac0851dec99156da9c6c2fa6b1d672dca9c781340ee0a7f69cb74e",
     "e81f63bae39bc02618b3.js": "102b8e275f350888f121e59f59316592dcbae45e718302a7cbfee60c5b576a41",
-    "earth-background.bundle.06d59e7be1fe.js": "f138c64c5ec394f585b00fecf0b2bb28bb19a96b9ec7a87b9a73a6aeb11a829e",
-    "earth-background.bundle.js": "f138c64c5ec394f585b00fecf0b2bb28bb19a96b9ec7a87b9a73a6aeb11a829e",
-    "earth-background.html": "9674c30d047a6055150266f2909f07e641ba1db1a1e4e0cf5383c8ba4e7a5f94",
+    "earth-background.bundle.5bc9a097b996.js": "91eac35970adf7bbee9c357addd72c89530741835643e4edf08fe111162e9030",
+    "earth-background.bundle.js": "91eac35970adf7bbee9c357addd72c89530741835643e4edf08fe111162e9030",
+    "earth-background.html": "68eb3d4edd54203cf0a71964408cdc72005ad4be2965332207b98798a920d115",
     "earth-bc7.bundle.js": "ed61a33d2750bc3e5be15b45b052494f2f2e82621f0980b4022da40b399d1a19",
     "earth-canopy.bundle.js": "5b92b92dce99e39b527f0aa986dbf794be726b2f2f88edbd63fb2d499e803dd9",
     "earth-decoder.3ed8029543c5.js": "e3a11f1eb4d227593c22fd62bde713d873fbed7f7b51894cc57473102c133eda",
     "earth-decoder.3ed8029543c5.js.LICENSE.txt": "8507dae269ac0851dec99156da9c6c2fa6b1d672dca9c781340ee0a7f69cb74e",
     "earth-decoder.bundle.js": "e3a11f1eb4d227593c22fd62bde713d873fbed7f7b51894cc57473102c133eda",
-    "earth-detail.33a35d9914f5.js": "dcd4cad584ff4b285e719d9959485ab29e5286ce8558cd96033c8910732e12b1",
+    "earth-detail.3f9483f999c8.js": "7091d17c52432f5b3dfbe1e94db099a6b3918ae2ca1ea895b60c169eafa7a01a",
     "earth-horizon.bundle.js": "4dc8b5a07e6b84279b78d36d9bf6fa0bdb1d7983816c72e3d8ed8130665ae8b1",
     "earth-lidar.bundle.js": "60d9e746068719765f8a81fe3468832d6d30ad7b26259e9a74ee1e6b173bf063",
     "earth-map.f75ff0cc2eb9.js": "140e5787010f2d00685f345ed00fe421c375cc10e351cc013567fc83f5bca010",
@@ -6699,9 +6699,9 @@
     "earth-survey.bd03cbbec578.js": "4bf9d6a37d4a434a3c723bf58b1d81fe7ee4867f802603a6e269a9c82cecd92c",
     "earth-weather.bundle.js": "0a403dd9b5a45d400717a9dbadfa6fd3c99a5d174a461fd42a6bd1585c211bbb",
     "ee153ae40e28b4bd9795.js": "157666b80120227ce10ce7e040e0b7159377d06ac7be8dc4ccb3dd8b9e77eb8b",
-    "rendering_globe-atmosphere.html": "e7a646352fa0407799ddecc5f81df19295cf21ca0b6dce6f84d70c479873002b",
-    "rendering_globe-atmosphere_bundle.e782e0531699.js": "4f5d0dc4c709dece4d5f180f949793b79deae2103d223f199ff8af430f9a9782",
-    "rendering_globe-atmosphere_bundle.js": "4f5d0dc4c709dece4d5f180f949793b79deae2103d223f199ff8af430f9a9782",
+    "rendering_globe-atmosphere.html": "8bd981992d412431727f310b9c3174a41df297b9373cb20f555e51beeb58d8ab",
+    "rendering_globe-atmosphere_bundle.a5ef282e7091.js": "dc9b4279c8a0edb3e90f13a72105b934b0a452edb8201f7e12eaed896c3415bb",
+    "rendering_globe-atmosphere_bundle.js": "dc9b4279c8a0edb3e90f13a72105b934b0a452edb8201f7e12eaed896c3415bb",
     "resources/earth/credits.html": "a2bba6d98667b1494fd54afab6693181645c158e3ffd222cfd8f736fe066c956",
     "resources/earth/draco-r187/draco_decoder.js": "8625489da79a805f4f2a7d511c3e52d8b4085608a9d2a4d5f4f9de5db0aea04f",
     "resources/earth/draco-r187/draco_decoder.wasm": "a680d927bed9cb864ddbd63521868891af2bfbe755092761b4837487618df8ac",
@@ -10432,17 +10432,17 @@
     "resources/earth/radiance/99-50.png": "122789ebc96a4e80fc94d28c18e7d4e74f2ddddbf91957cc992a35e12e58eb47",
     "resources/earth/radiance/99-9.png": "806ef5fe94bc16b11f5c27283af9865c1ae2fb75ff704d4b9c5cee1229c1ff4b",
     "resources/earth/three-LICENSE.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
-    "rendering_globe-atmosphere_bundle.4ad38e17029a.js": "04ab66188a1b41a0b8256d2b4782865093253f634a736f887ee5b5e30b868ae5",
-    "earth-background.bundle.7bdc4401ed5c.js": "d9d706ea2fe74dee9a6d6ae6f415e149df2928c3f4bfc75b796a15efb3e24ab5",
-    "earth-detail.01ff0cb52f2a.js": "5e1af7654d8e6f01ec094595466b5ff1b9ca7ca543f7dcf6003306ba60ca81e2"
+    "rendering_globe-atmosphere_bundle.e782e0531699.js": "4f5d0dc4c709dece4d5f180f949793b79deae2103d223f199ff8af430f9a9782",
+    "earth-background.bundle.06d59e7be1fe.js": "f138c64c5ec394f585b00fecf0b2bb28bb19a96b9ec7a87b9a73a6aeb11a829e",
+    "earth-detail.33a35d9914f5.js": "dcd4cad584ff4b285e719d9959485ab29e5286ce8558cd96033c8910732e12b1"
   },
   "webgl1": {
     "sourceRevision": "37af0a4c343aeaf55403cc2cad0cc6ee51699cfb",
     "assetHash": "37e956fd152122ac46180bf49cb43c252111f8ea9caa49d1c058179fc2c7b128"
   },
   "retainedAssets": [
-    "earth-background.bundle.7bdc4401ed5c.js",
-    "earth-detail.01ff0cb52f2a.js",
-    "rendering_globe-atmosphere_bundle.4ad38e17029a.js"
+    "earth-background.bundle.06d59e7be1fe.js",
+    "earth-detail.33a35d9914f5.js",
+    "rendering_globe-atmosphere_bundle.e782e0531699.js"
   ]
 }
