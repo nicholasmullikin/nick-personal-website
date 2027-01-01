@@ -48,6 +48,8 @@ function earthDemoUrl({ search = "", fullWindow = false, mapboxToken, terrainPac
         params.set("sun", sun);
     if (shared.get("water") === "0")
         params.set("water", "0");
+    if (shared.get("lamps") === "0")
+        params.set("lamps", "0");
     for (const layer of ["lamps", "lidar", "survey", "roofs", "canopy", "shadows"]) {
         if (shared.get(layer) === "1")
             params.set(layer, "1");
