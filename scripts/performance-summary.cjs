@@ -13,6 +13,21 @@ function median(rows, key) {
     : (values[middle - 1] + values[middle]) / 2
 }
 
+function groupLabel(row) {
+  const kind =
+    row.mode ?? (!row.browser ? "legacy" : row.restart ? "restart" : "manual")
+  return [
+    row.surface,
+    row.compact ? "compact" : "wide",
+    kind,
+    row.family,
+    row.os,
+    row.os && (row.gpuModel ?? "GPU unavailable"),
+  ]
+    .filter(Boolean)
+    .join(" / ")
+}
+
 async function main() {
   const groups = new Map()
   let cursor
@@ -25,15 +40,7 @@ async function main() {
           const result = await get(pathname, { access: "private" })
           if (!result) return // The report may have expired since listing.
           const row = await new Response(result.stream).json()
-          const kind =
-            row.mode ??
-            (!row.browser ? "legacy" : row.restart ? "restart" : "manual")
-          const key =
-            row.surface +
-            (row.compact ? " / compact" : " / wide") +
-            " / " +
-            kind +
-            (row.family ? " / " + row.family : "")
+          const key = groupLabel(row)
           if (!groups.has(key)) groups.set(key, [])
           groups
             .get(key)
@@ -64,4 +71,4 @@ if (require.main === module)
     console.error("Could not read private performance reports.", error.name)
     process.exitCode = 1
   })
-module.exports = { median }
+module.exports = { median, groupLabel }

@@ -29,6 +29,10 @@ function Results({ report }: { report: Report }) {
         {report.family} · {modes[report.mode]}
       </p>
       <dl>
+        <dt>Operating system</dt>
+        <dd>{report.os}</dd>
+        <dt>GPU reported by WebGL</dt>
+        <dd>{report.gpuModel ?? "Unavailable"}</dd>
         <dt>Device pixel ratio</dt>
         <dd>{number(b.dpr)}</dd>
         <dt>Page response / first paint</dt>
@@ -146,6 +150,13 @@ export default function PerformanceSettings({
     setMounted(true)
     return () => active.current?.abort()
   }, [])
+  useEffect(() => {
+    const panel = dialog.current
+    if (!result || !panel?.open) return
+    // WebKit scrolls long dialogs to the first radio button on open.
+    panel.querySelector("h2")?.focus()
+    panel.scrollTop = 0
+  }, [result])
   function open() {
     setCanChooseMode(!!viewer())
     closeMenu()
@@ -205,15 +216,15 @@ export default function PerformanceSettings({
               aria-labelledby="benchmark-title"
               onKeyDown={event => event.stopPropagation()}
             >
-              <h2 id="benchmark-title">
+              <h2 id="benchmark-title" tabIndex={-1}>
                 {result ? "Benchmark results" : "Performance benchmark"}
               </h2>
               {result ? (
                 <Results report={result} />
               ) : (
                 <p>
-                  Run a 10-second test in this tab. Results stay on this device
-                  unless you share them.
+                  Run a 10-second test in this tab. You can review timings, OS
+                  and GPU details before deciding whether to share them.
                 </p>
               )}
               {status === "cancelled" && (
@@ -248,9 +259,10 @@ export default function PerformanceSettings({
               )}
               {result && (
                 <p>
-                  Sharing sends only these results to the site owner’s private
-                  Vercel storage for about 30 days. No URL, location or personal
-                  ID is included.
+                  Your browser may report an approximate GPU model. Sharing
+                  saves these results, including the OS and GPU shown above, in
+                  private Vercel storage for about 30 days. The report omits
+                  URLs, location and personal IDs.
                 </p>
               )}
               {status === "error" && (
@@ -373,6 +385,7 @@ const Settings = styled.dialog`
   dd {
     text-align: right;
     margin: 0;
+    overflow-wrap: anywhere;
   }
   @media (max-width: 500px) {
     dl {

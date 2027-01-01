@@ -67,8 +67,21 @@ export type Report = {
   compact: boolean
   mode: "manual" | "restart" | "flight"
   family: "Firefox" | "Chromium" | "Edge" | "Safari" | "Other"
+  os: string
+  gpuModel: string | null
   browser: Measurements<typeof browserLimits>
   earth: EarthMetrics | null
+}
+const operatingSystem =
+  /^(?:Windows(?: 10| 11\+)?|(?:macOS|iOS|iPadOS|Android|ChromeOS)(?: [1-9]\d{0,2})?|Linux|Ubuntu|Fedora|Other)$/
+
+export function isGpuModel(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 120 &&
+    value.trim() === value &&
+    /^[a-zA-Z0-9][a-zA-Z0-9 ()_.+-]*(?:, or similar)?$/.test(value)
+  )
 }
 function measurements<T extends Record<string, number>>(
   value: unknown,
@@ -118,13 +131,31 @@ function validFrames(value: Measurements<typeof previousEarth>) {
       ))
   )
 }
-// Keep accepting the exact v2 shape from tabs open during a rollout.
+// Tabs open during a rollout can still send the exact v2 or v3 shape.
 export function reportVersion(value: unknown) {
   if (!value || typeof value !== "object") return
-  const { surface, compact, mode, family, restart, browser, earth } =
-    value as Record<string, unknown>
+  const {
+    surface,
+    compact,
+    mode,
+    family,
+    restart,
+    browser,
+    earth,
+    os,
+    gpuModel,
+  } = value as Record<string, unknown>
   const legacy = typeof restart === "boolean"
-  if (Object.keys(value).length !== (legacy ? 5 : 6)) return
+  const device = "os" in value || "gpuModel" in value
+  if (Object.keys(value).length !== (legacy ? 5 : device ? 8 : 6)) return
+  if (
+    device &&
+    (legacy ||
+      typeof os !== "string" ||
+      !operatingSystem.test(os) ||
+      (gpuModel !== null && (earth === null || !isGpuModel(gpuModel))))
+  )
+    return
   if (legacy) {
     if (restart && surface !== "viewer") return
     if (
@@ -168,5 +199,5 @@ export function reportVersion(value: unknown) {
       browser.maxMs,
     )
   )
-    return legacy ? "v2" : "v3"
+    return legacy ? "v2" : device ? "v4" : "v3"
 }

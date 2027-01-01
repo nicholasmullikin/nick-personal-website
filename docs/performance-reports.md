@@ -19,6 +19,21 @@ run. Starting another run replaces them. Hiding the page cancels an active
 run. There is no automatic sampling, upload, stored opt-in or daily lockout.
 The old opt-in preference is ignored.
 
+## Device details
+
+You can review the OS and GPU alongside the timings before sharing. The report
+omits the full user agent, page URL, camera position and persistent identifiers.
+
+- The OS label includes a major version when the browser supplies a usable
+  [platform version](https://developer.mozilla.org/en-US/docs/Web/API/NavigatorUAData/getHighEntropyValues).
+  [Windows platform versions](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11)
+  distinguish Windows 10 from 11 or later. A Linux browser may omit its distribution.
+- The GPU label comes from the measured Earth canvas after the timed run.
+  The [WebGL renderer](https://developer.mozilla.org/en-US/docs/Web/API/WEBGL_debug_renderer_info)
+  can be approximate, generic, or hidden. Keep “or similar” in mind when
+  comparing machines. A software renderer such as SwiftShader gets a software
+  label. Page-only runs and unavailable GPU information show **Unavailable**.
+
 ## Reading the measurements
 
 - Page response and first contentful paint refer to the host document. A
@@ -49,7 +64,7 @@ The old opt-in preference is ignored.
 - The browser family is an estimate. Device pixel ratio, WebGL version, GPU
   timer support and parallel shader compilation support help explain which
   measurements and quality controls are available. A supported timer can
-  return zero samples. Reports omit the user agent string and GPU model.
+  return zero samples.
 - First globe measures the opening sphere or first visible draw from iframe
   navigation. Textured view measures the first settled surface after the
   flight at the requested panorama tier, with imagery queues and fades
@@ -67,12 +82,13 @@ vercel env run -e production -- node scripts/performance-summary.cjs
 ```
 
 The summary reads every retained report and groups medians by view, viewport
-width (compact through 767 CSS pixels), browser family and run type. It keeps
-older v1 and v2 reports separate. New reports use the v3 prefix and expire after about
-30 days. Each upload with expiry uses two
+width (compact through 767 CSS pixels), browser family, run type, OS and GPU.
+Earlier reports retain their original grouping. Open v2 and v3 tabs can still
+submit results. New reports use the v4 prefix and expire after about 30 days.
+Each upload with expiry uses two
 [Blob advanced operations](https://vercel.com/docs/vercel-blob/usage-and-pricing).
 Listing and reading reports also consume quota. The endpoint validates the
-origin, payload size and numeric fields. A client can still forge requests.
+origin, payload size, numeric fields and device labels. A client can still forge requests.
 Failed uploads leave results available for manual retry.
 
 Run `pnpm test:maps` for validation tests. With the built site running, set
